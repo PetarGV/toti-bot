@@ -75,7 +75,11 @@ export function buildResourceRosterPayload(roster, offset = 0) {
 async function buildRosterPageForGuild(guild, offset) {
   let memberCollection;
   try {
-    memberCollection = await guild.members.fetch();
+    // A full fetch is a gateway opcode 8 request with a tight rate limit, so
+    // paging must reuse the gateway-populated cache instead of refetching.
+    memberCollection = guild.members.cache.size > 1
+      ? guild.members.cache
+      : await guild.members.fetch();
   } catch (err) {
     logger.error('resource-roster: failed to fetch guild members:', err);
     return {
