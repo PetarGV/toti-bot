@@ -72,24 +72,38 @@ export function buildResourceRosterPayload(roster, offset = 0) {
   return { embeds: [embed], components: [row] };
 }
 
-async function buildRosterPageForGuild(guild, offset) {
-  let memberCollection;
+const MEMBER_CACHE_TTL_MS = 5 * 60 * 1000;
+const memberIdCache = new Map(); // guildId -> { ids, at }
+
+// A full members.fetch() is a gateway opcode 8 request with a tight rate
+// limit, so reuse recent results and fall back to stale data if it fails.
+async function getMemberIds(guild) {
+  const cached = memberIdCache.get(guild.id);
+  if (cached && Date.now() - cached.at < MEMBER_CACHE_TTL_MS) return cached.ids;
   try {
-    // A full fetch is a gateway opcode 8 request with a tight rate limit, so
-    // paging must reuse the gateway-populated cache instead of refetching.
-    memberCollection = guild.members.cache.size > 1
-      ? guild.members.cache
-      : await guild.members.fetch();
+    const collection = await guild.members.fetch();
+    const ids = Array.from(collection.values()).filter(m => !m.user?.bot).map(m => m.id);
+    memberIdCache.set(guild.id, { ids, at: Date.now() });
+    return ids;
   } catch (err) {
     logger.error('resource-roster: failed to fetch guild members:', err);
+    if (cached) return cached.ids;
+    const ids = Array.from(guild.members.cache.values()).filter(m => !m.user?.bot).map(m => m.id);
+    if (ids.length > 1) return ids;
+    throw err;
+  }
+}
+
+async function buildRosterPageForGuild(guild, offset) {
+  let memberIds;
+  try {
+    memberIds = await getMemberIds(guild);
+  } catch (err) {
     return {
       embeds: [new EmbedBuilder().setDescription(`Could not fetch Discord members: \`${err.message}\`. If this is the first time, enable the Server Members Intent in the Discord Developer Portal, then restart the bot.`)],
       components: [],
     };
   }
-  const memberIds = Array.from(memberCollection.values())
-    .filter(m => !m.user?.bot)
-    .map(m => m.id);
   const roster = buildResourceRoster(memberIds);
   return buildResourceRosterPayload(roster, offset);
 }
