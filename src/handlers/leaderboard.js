@@ -88,7 +88,7 @@ function topRequesters() {
 }
 
 // "Pesho (3-dual)" if grouped, otherwise "<@id>" for solo Discord users with no IGN.
-function nameFor(bucket) {
+export function nameFor(bucket) {
   if (bucket.ign) {
     const suffix = bucket.user_ids.length > 1 ? ` _(${bucket.user_ids.length}-dual)_` : '';
     return `**${bucket.ign}**${suffix}`;

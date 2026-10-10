@@ -168,26 +168,44 @@ test('buildPushReportPayload: Previous disabled on first page, Next disabled on 
   assert.equal(page3.components[1].disabled, true);
 });
 
-test('buildPushReportDetailPayload: reuses buildPushEmbed and adds Map + Back buttons', async () => {
+test('buildPushReportDetailPayload: audits senders vs every other current guild member', async () => {
   await setupTestDb();
   resetTables();
   const callId = makeCall({ x: 3, y: 4 });
   pledge(callId, 'a', 500);
 
-  const payload = buildPushReportDetailPayload(callId, 5);
+  const guild = { id: 'g1', members: { fetch: async () => new Map([
+    ['a', { id: 'a', user: { bot: false } }],
+    ['b', { id: 'b', user: { bot: false } }],
+  ]) } };
+
+  const payload = await buildPushReportDetailPayload(callId, 5, guild);
   const embed = payload.embeds[0].toJSON();
-  assert.match(embed.title, /Resource Push/); // buildPushEmbed's own title
-  assert.match(embed.fields.find(f => f.name === 'Senders').value, /<@a>/);
+  assert.match(embed.title, /Push Audit/);
+  assert.match(embed.fields.find(f => f.name === 'Sent (1)').value, /<@a>.*500/);
+  assert.match(embed.fields.find(f => f.name === 'Did not send (1)').value, /<@b>/);
 
   const row = payload.components[0].toJSON();
   assert.equal(row.components[0].label, 'Map');
   assert.equal(row.components[1].custom_id, 'report:pushes:back:5');
 });
 
+test('buildPushReportDetailPayload: still lists a pledger who has since left the guild', async () => {
+  await setupTestDb();
+  resetTables();
+  const callId = makeCall({ x: 3, y: 4 });
+  pledge(callId, 'ghost', 500);
+
+  const guild = { id: 'g2', members: { fetch: async () => new Map() } };
+  const payload = await buildPushReportDetailPayload(callId, 0, guild);
+  const embed = payload.embeds[0].toJSON();
+  assert.match(embed.fields.find(f => f.name === 'Sent (1)').value, /<@ghost>/);
+});
+
 test('buildPushReportDetailPayload: missing call is handled gracefully', async () => {
   await setupTestDb();
   resetTables();
-  const payload = buildPushReportDetailPayload(999999, 0);
+  const payload = await buildPushReportDetailPayload(999999, 0);
   assert.match(payload.embeds[0].toJSON().description, /not found/);
   assert.deepEqual(payload.components, []);
 });
@@ -216,10 +234,11 @@ test('handlePushReportSelect: parses offset + selected call id and shows the dri
   const interaction = {
     customId: 'report:pushes:select:5',
     values: [String(callId)],
+    guild: { id: 'g3', members: { fetch: async () => new Map() } },
     update: async (p) => { updated = p; },
   };
   await handlePushReportSelect(interaction);
-  assert.match(updated.embeds[0].toJSON().title, /Resource Push/);
+  assert.match(updated.embeds[0].toJSON().title, /Push Audit/);
   assert.equal(updated.components[0].toJSON().components[1].custom_id, 'report:pushes:back:5');
 });
 

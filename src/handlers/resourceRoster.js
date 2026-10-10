@@ -2,6 +2,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { prepare } from '../db/client.js';
 import { formatAmount } from '../utils/resources.js';
 import { logger } from '../utils/logger.js';
+import { groupByIgn, nameFor } from './leaderboard.js';
 
 const PAGE_SIZE = 20;
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -19,19 +20,22 @@ function pledgeTotalsByUser() {
 
 // Builds the full roster for a set of Discord member IDs, defaulting anyone
 // with no pledges to 0/0 so zero-pushers stay visible, sorted by total desc.
+// Duals (multiple Discord accounts linked to the same IGN) are merged into
+// a single row keyed by account name, same as /leaderboard.
 export function buildResourceRoster(memberIds) {
   const totals = pledgeTotalsByUser();
-  const roster = memberIds.map(id => {
+  const rows = memberIds.map(id => {
     const t = totals.get(id) ?? { total: 0, pushes: 0 };
     return { user_id: id, total: t.total, pushes: t.pushes };
   });
+  const roster = groupByIgn(rows, ['total', 'pushes']);
   roster.sort((a, b) => b.total - a.total || b.pushes - a.pushes);
   return roster;
 }
 
 function rankLine(rank, row) {
   const prefix = MEDALS[rank] ?? `${rank + 1}.`;
-  return `${prefix} <@${row.user_id}> — ${formatAmount(row.total)} (${row.pushes} push${row.pushes === 1 ? '' : 'es'})`;
+  return `${prefix} ${nameFor(row)} — ${formatAmount(row.total)} (${row.pushes} push${row.pushes === 1 ? '' : 'es'})`;
 }
 
 export function buildResourceRosterPayload(roster, offset = 0) {
@@ -77,7 +81,7 @@ const memberIdCache = new Map(); // guildId -> { ids, at }
 
 // A full members.fetch() is a gateway opcode 8 request with a tight rate
 // limit, so reuse recent results and fall back to stale data if it fails.
-async function getMemberIds(guild) {
+export async function getMemberIds(guild) {
   const cached = memberIdCache.get(guild.id);
   if (cached && Date.now() - cached.at < MEMBER_CACHE_TTL_MS) return cached.ids;
   try {

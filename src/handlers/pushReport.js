@@ -6,7 +6,9 @@ import { prepare } from '../db/client.js';
 import { formatCoords } from '../utils/coords.js';
 import { formatAmount, getResource } from '../utils/resources.js';
 import { mapUrl } from '../utils/travianUrl.js';
-import { buildPushEmbed } from './resourcePush.js';
+import { progressBar } from '../utils/progress.js';
+import { logger } from '../utils/logger.js';
+import { getMemberIds } from './resourceRoster.js';
 
 const PAGE_SIZE = 5;
 
@@ -146,13 +148,80 @@ export function buildPushReportPayload({ offset = 0, guildId = null } = {}) {
   return { embeds: [embed], components };
 }
 
-export function buildPushReportDetailPayload(callId, offset) {
+// Splits a list of lines into embed fields, each under Discord's 1024-char
+// field value limit, so a full-guild audit doesn't get silently truncated.
+function linesToFields(namePrefix, count, lines, emptyText) {
+  if (!lines.length) return [{ name: `${namePrefix} (0)`, value: emptyText }];
+
+  const chunks = [];
+  let current = [];
+  let currentLen = 0;
+  for (const line of lines) {
+    if (currentLen + line.length + 1 > 1000 && current.length) {
+      chunks.push(current);
+      current = [];
+      currentLen = 0;
+    }
+    current.push(line);
+    currentLen += line.length + 1;
+  }
+  if (current.length) chunks.push(current);
+
+  return chunks.map((chunk, i) => ({
+    name: i === 0 ? `${namePrefix} (${count})` : `${namePrefix} (cont.)`,
+    value: chunk.join('\n'),
+  }));
+}
+
+// Full audit of a push: who has sent (with amount) vs every other current
+// guild member who hasn't — so missing pushers are visible, not just senders.
+export async function buildPushReportDetailPayload(callId, offset, guild = null) {
   const call = prepare('SELECT * FROM calls WHERE id = ?').get(callId);
   if (!call) {
     return { embeds: [new EmbedBuilder().setDescription('Push not found — it may have been deleted.')], components: [] };
   }
 
-  const embed = buildPushEmbed(callId);
+  const payload = JSON.parse(call.payload || '{}');
+  const resource = getResource(payload.resource);
+  const target = computeTarget(call, payload);
+  const total = totalPledged(callId);
+
+  const pledgeRows = prepare('SELECT user_id, amount FROM pledges WHERE call_id = ?').all(callId);
+  const pledgeMap = new Map(pledgeRows.map(p => [p.user_id, parseInt(p.amount, 10)]));
+
+  let memberIds = [];
+  if (guild) {
+    try {
+      memberIds = await getMemberIds(guild);
+    } catch (err) {
+      logger.warn('push audit: failed to fetch guild members:', err.message);
+    }
+  }
+  // Anyone who pledged stays listed even if they've since left or the member cache missed them.
+  const allIds = new Set([...memberIds, ...pledgeMap.keys()]);
+
+  const senders = [...allIds].filter(id => pledgeMap.has(id))
+    .map(id => ({ id, amount: pledgeMap.get(id) }))
+    .sort((a, b) => b.amount - a.amount);
+  const nonSenders = [...allIds].filter(id => !pledgeMap.has(id));
+
+  const sentLines = senders.map(s => `✅ <@${s.id}> — ${formatAmount(s.amount)}`);
+  const notSentLines = nonSenders.map(id => `❌ <@${id}>`);
+
+  const embed = new EmbedBuilder()
+    .setColor(resource.color)
+    .setTitle(`${resource.emoji} Push Audit — ${resource.label}`)
+    .addFields(
+      { name: 'Requester',   value: `<@${call.author_id}>`, inline: true },
+      { name: 'Destination', value: formatCoords(call.x, call.y), inline: true },
+      { name: 'Pledged',     value: `${formatAmount(total)} / ${formatAmount(target)}`, inline: true },
+      { name: 'Progress',    value: progressBar(total, target), inline: false },
+      ...linesToFields('Sent', senders.length, sentLines, '*No one yet*'),
+      ...linesToFields('Did not send', nonSenders.length, notSentLines, guild ? '*Everyone has sent*' : '*Could not fetch guild members*'),
+    )
+    .setFooter({ text: `Call ID: ${callId}` })
+    .setTimestamp();
+
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Map').setEmoji('🗺️').setURL(mapUrl(call.x, call.y)),
     new ButtonBuilder()
@@ -181,7 +250,7 @@ export async function handlePushReportSelect(interaction) {
   // report:pushes:select:<offset>
   const offset = parseInt(interaction.customId.split(':')[3], 10) || 0;
   const callId = parseInt(interaction.values[0], 10);
-  const payload = buildPushReportDetailPayload(callId, offset);
+  const payload = await buildPushReportDetailPayload(callId, offset, interaction.guild);
   return interaction.update(payload);
 }
 

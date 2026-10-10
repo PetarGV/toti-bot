@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setupTestDb, resetTables } from './helpers/testDb.js';
 import { prepare } from '../src/db/client.js';
 import { buildResourceRoster, buildResourceRosterPayload, handleResourceRosterPage } from '../src/handlers/resourceRoster.js';
+import { setUserIgnFromInput } from '../src/handlers/userIgnLinks.js';
 
 function makeCall({ type = 'push:lumber', x = 0, y = 0, status = 'open' }) {
   const { lastInsertRowid } = prepare(`
@@ -16,6 +17,13 @@ function pledge(callId, userId, amount) {
   prepare('INSERT INTO pledges (call_id, user_id, amount) VALUES (?, ?, ?)').run(callId, userId, String(amount));
 }
 
+function seedMap(rows) {
+  for (const r of rows) {
+    prepare('INSERT INTO x_world (id, x, y, player, uid) VALUES (?, ?, ?, ?, ?)')
+      .run(r.id, r.x, r.y, r.player, r.uid);
+  }
+}
+
 test('buildResourceRoster: sums pledges per user across multiple pushes', async () => {
   await setupTestDb();
   resetTables();
@@ -26,8 +34,8 @@ test('buildResourceRoster: sums pledges per user across multiple pushes', async 
   pledge(c1, 'b', 500);
 
   const roster = buildResourceRoster(['a', 'b']);
-  const a = roster.find(r => r.user_id === 'a');
-  const b = roster.find(r => r.user_id === 'b');
+  const a = roster.find(r => r.user_ids.includes('a'));
+  const b = roster.find(r => r.user_ids.includes('b'));
   assert.equal(a.total, 3000);
   assert.equal(a.pushes, 2);
   assert.equal(b.total, 500);
@@ -44,7 +52,7 @@ test('buildResourceRoster: members with no pledges default to 0/0, not omitted',
   assert.equal(roster.length, 3);
   const zeroRows = roster.filter(r => r.total === 0);
   assert.equal(zeroRows.length, 2);
-  assert.deepEqual(zeroRows.map(r => r.user_id).sort(), ['b', 'c']);
+  assert.deepEqual(zeroRows.map(r => r.user_ids[0]).sort(), ['b', 'c']);
 });
 
 test('buildResourceRoster: excludes pledges to non-push call types', async () => {
@@ -74,7 +82,35 @@ test('buildResourceRoster: sorted by total desc, tie broken by push count desc',
   pledge(c2, 'tieB', 500); // tieB: 1000 total across 2 pushes, ties tieA's 1000 total but more pushes
 
   const roster = buildResourceRoster(['low', 'high', 'tieA', 'tieB']);
-  assert.deepEqual(roster.map(r => r.user_id), ['high', 'tieB', 'tieA', 'low']);
+  assert.deepEqual(roster.map(r => r.user_ids[0]), ['high', 'tieB', 'tieA', 'low']);
+});
+
+test('buildResourceRoster: duals (shared primary IGN) merge into one row under the account name', async () => {
+  await setupTestDb();
+  resetTables();
+  prepare('INSERT INTO users (discord_id) VALUES (?)').run('111');
+  prepare('INSERT INTO users (discord_id) VALUES (?)').run('222');
+  prepare('INSERT INTO users (discord_id) VALUES (?)').run('333');
+  seedMap([{ id: 1, x: 0, y: 0, player: 'Main', uid: 10 }]);
+  setUserIgnFromInput('111', 'Main');
+  setUserIgnFromInput('222', 'Main'); // dual of 111
+
+  const c1 = makeCall({});
+  pledge(c1, '111', 1000);
+  pledge(c1, '222', 500);
+  pledge(c1, '333', 2000);
+
+  const roster = buildResourceRoster(['111', '222', '333']);
+  assert.equal(roster.length, 2); // 111+222 merged, 333 stays solo
+
+  const dualRow = roster.find(r => r.ign === 'Main');
+  assert.deepEqual(dualRow.user_ids.sort(), ['111', '222']);
+  assert.equal(dualRow.total, 1500);
+  assert.equal(dualRow.pushes, 2);
+
+  const soloRow = roster.find(r => r.ign == null);
+  assert.deepEqual(soloRow.user_ids, ['333']);
+  assert.equal(soloRow.total, 2000);
 });
 
 test('buildResourceRosterPayload: empty roster shows "No members found"', async () => {
@@ -88,10 +124,10 @@ test('buildResourceRosterPayload: top 3 get medals, rest are numbered', async ()
   await setupTestDb();
   resetTables();
   const roster = [
-    { user_id: 'a', total: 100, pushes: 1 },
-    { user_id: 'b', total: 90, pushes: 1 },
-    { user_id: 'c', total: 80, pushes: 1 },
-    { user_id: 'd', total: 0, pushes: 0 },
+    { user_ids: ['a'], ign: null, total: 100, pushes: 1 },
+    { user_ids: ['b'], ign: null, total: 90, pushes: 1 },
+    { user_ids: ['c'], ign: null, total: 80, pushes: 1 },
+    { user_ids: ['d'], ign: null, total: 0, pushes: 0 },
   ];
   const embed = buildResourceRosterPayload(roster, 0).embeds[0].toJSON();
   const lines = embed.description.split('\n');
@@ -105,7 +141,7 @@ test('buildResourceRosterPayload: top 3 get medals, rest are numbered', async ()
 test('buildResourceRosterPayload: paginates at 20 per page with correct disabled states', async () => {
   await setupTestDb();
   resetTables();
-  const roster = Array.from({ length: 25 }, (_, i) => ({ user_id: String(i), total: 25 - i, pushes: 1 }));
+  const roster = Array.from({ length: 25 }, (_, i) => ({ user_ids: [String(i)], ign: null, total: 25 - i, pushes: 1 }));
 
   const page1 = buildResourceRosterPayload(roster, 0);
   assert.equal(page1.embeds[0].toJSON().description.split('\n').length, 20);
@@ -137,7 +173,7 @@ test('handleResourceRosterPage: fetches guild members (excluding bots), builds r
   let updated = null;
   const interaction = {
     customId: 'report:roster:page:0',
-    guild: { members: { fetch: async () => fakeMembers } },
+    guild: { id: 'guild1', members: { fetch: async () => fakeMembers } },
     update: async (p) => { updated = p; },
   };
   await handleResourceRosterPage(interaction);
