@@ -38,21 +38,39 @@ export function playersWithoutSitter(players, ownerNames) {
   });
 }
 
-// members: [{ id, displayName, roleNames: string[], bot? }]
+// Which alliance player is this member? Server nickname first, then a manual
+// /admin link, then their Discord username / global name as a fallback.
+export function matchMemberToAlliancePlayer(member, normalizedPlayers, linkedIgns = []) {
+  const byNick = matchMemberToPlayer(member, normalizedPlayers);
+  if (byNick.status === 'matched') return byNick.player;
+  for (const ign of linkedIgns) {
+    const n = normalizeNameForMatch(ign);
+    const p = normalizedPlayers.find(x => x.normalizedName === n);
+    if (p) return p;
+  }
+  for (const alt of member.altNames ?? []) {
+    const r = matchMemberToPlayer({ displayName: alt }, normalizedPlayers);
+    if (r.status === 'matched') return r.player;
+  }
+  return null;
+}
+
+// members: [{ id, displayName, altNames?, roleNames: string[], bot? }]
 // players: [{ uid, player, villages, population }] — alliance players only
-export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [] }) {
+// linksById: Map(discordId -> [ign]) from /admin link
+export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [], linksById = new Map() }) {
   const humans = members.filter(m => !m.bot);
   const normalizedPlayers = normalizePlayersForMatch(players);
   const memberByUid = new Map();
   const matchedMemberIds = new Set();
 
   for (const member of humans) {
-    const result = matchMemberToPlayer(member, normalizedPlayers);
-    if (result.status !== 'matched') continue;
+    const player = matchMemberToAlliancePlayer(member, normalizedPlayers, linksById.get(member.id) ?? []);
+    if (!player) continue;
     matchedMemberIds.add(member.id);
-    const list = memberByUid.get(result.player.uid) ?? [];
+    const list = memberByUid.get(player.uid) ?? [];
     list.push(member);
-    memberByUid.set(result.player.uid, list);
+    memberByUid.set(player.uid, list);
   }
 
   const notOnDiscord = [];
@@ -108,10 +126,11 @@ function listOrNone(items, render, max = 40) {
   return shown.join('\n');
 }
 
-const mention = m => `<@${m.id}>`;
+// Plain names: mentions of members the reader's client hasn't loaded render as @unknown-user.
+const mention = m => `**${m.displayName}**`;
 
 export function formatLeadersReport({
-  allianceTag, dateLabel, comparison, noSitter, sitterChannelFound, growth, growthBaseDay, mapAgeHours,
+  allianceTag, dateLabel, comparison, noSitter, sitterChannelFound, sitterListEmpty = false, growth, growthBaseDay, mapAgeHours,
 }) {
   const parts = [];
   parts.push(`# 📋 ${allianceTag} weekly leaders' report — ${dateLabel}`);
@@ -127,9 +146,12 @@ export function formatLeadersReport({
 
   parts.push(`## ❓ Have the ${allianceTag} role but not found in ${allianceTag} in game (${comparison.roleButNotInGame.length})`);
   parts.push('_Left the alliance, or their server nickname doesn\'t contain their game name._');
-  parts.push(listOrNone(comparison.roleButNotInGame, m => `${mention(m)} (${m.displayName})`));
+  parts.push(listOrNone(comparison.roleButNotInGame, m => mention(m)));
 
-  if (sitterChannelFound) {
+  if (sitterChannelFound && sitterListEmpty) {
+    parts.push('## 🪑 Sitters');
+    parts.push('The sitter list channel is empty, so the sitter check is skipped until leaders fill it in.');
+  } else if (sitterChannelFound) {
     parts.push(`## 🪑 No sitter in the sitter list (${noSitter.length})`);
     parts.push(listOrNone(noSitter, p => `**${p.player}**`));
   } else {

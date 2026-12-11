@@ -116,3 +116,31 @@ test('leadershipConfig defaults', () => {
   assert.equal(cfg.roomsAutoCreate, false);
   assert.equal(leadershipConfig({}).leaderRoleNames.join(), 'Cesar,Imperators');
 });
+
+test('compareDiscordToGame falls back to /admin links and Discord usernames', () => {
+  const members = [
+    { id: 'l', displayName: 'Lars', altNames: ['sejelf'], roleNames: ['AXE'] },
+    { id: 'x', displayName: 'David8577', roleNames: ['AXE'] },
+  ];
+  const ps = [
+    { uid: 7, player: 'SejeLF', villages: 2, population: 768 },
+    { uid: 8, player: 'Davide9577', villages: 2, population: 627 },
+  ];
+  const r = compareDiscordToGame({
+    members, players: ps, memberRoleName: 'AXE', linksById: new Map([['x', ['Davide9577']]]),
+  });
+  assert.deepEqual(r.notOnDiscord, []);
+  assert.deepEqual(r.roleButNotInGame, []);
+});
+
+test('formatLeadersReport says when the sitter list is empty and lists names, not mentions', () => {
+  const text = formatLeadersReport({
+    allianceTag: 'AXE', dateLabel: 'x',
+    comparison: { notOnDiscord: [], missingRole: [], roleButNotInGame: [{ id: '1', displayName: 'Molesz' }] },
+    noSitter: players, sitterChannelFound: true, sitterListEmpty: true, growth: null,
+  });
+  assert.match(text, /sitter list channel is empty/);
+  assert.doesNotMatch(text, /1Clown1Wannabe/);
+  assert.match(text, /\*\*Molesz\*\*/);
+  assert.doesNotMatch(text, /<@1>/);
+});
