@@ -45,6 +45,18 @@ with their own View permission on it.
 
 Run now: `/leaders rooms`.
 
+## Newcomer rooms (`ROOMS_AUTO_CREATE=true`)
+
+A personal room is created right away when:
+
+- a member is given the member role (`MEMBER_ROLE_NAME`), or
+- a member joins, or changes nickname/username, and their name matches an
+  alliance player in map.sql.
+
+Skipped for leaders, bots and anyone who already owns a room. The room gets the
+category's permissions plus the member, is named after the game name, gets a
+welcome post, and the category is re-sorted alphabetically.
+
 ## Bot permissions
 
 View Channels, Send Messages, Embed Links, Read Message History, Manage

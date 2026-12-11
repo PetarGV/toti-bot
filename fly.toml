@@ -19,7 +19,7 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   LEADERSHIP_CHANNEL_NAME = "leadership"
   SITTER_CHANNEL_NAME = "sitter-list"
   ROOMS_CATEGORY_NAME = "Personal rooms"   # matched ignoring case, emoji and symbols
-  ROOMS_AUTO_CREATE = "false"
+  ROOMS_AUTO_CREATE = "true"   # rooms for newcomers (AXE role given or name matches AXE) + Saturday upkeep
   REPORT_TZ = "Europe/Sofia"
   AUTO_DEPLOY_COMMANDS = "true"
 
