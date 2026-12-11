@@ -48,10 +48,22 @@ const leadersCommand = new SlashCommandBuilder()
       .setDescription('Run personal-room upkeep now (missing/ownerless rooms, alphabetical order)')
   );
 
+const pushesCommand = new SlashCommandBuilder()
+  .setName('pushes')
+  .setDescription('Resource push rooms')
+  .addSubcommand(s =>
+    s.setName('leaderboard')
+      .setDescription('Who sent the most resources to pushes')
+      .addStringOption(o => o.setName('period').setDescription('Time range (default: week)').setRequired(false)
+        .addChoices({ name: 'Last 7 days', value: 'week' }, { name: 'Last 30 days', value: 'month' }, { name: 'All time', value: 'all' }))
+  )
+  .addSubcommand(s => s.setName('status').setDescription('Show the totals for this push room'));
+
 export const commandDefinitions = [
   // ── Admin ───────────────────────────────────────────────────────────────
   setupCommand,
   leadersCommand,
+  pushesCommand,
   reportCommand,
 
   new SlashCommandBuilder()

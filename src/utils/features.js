@@ -41,6 +41,7 @@ export const COMMAND_FEATURES = {
   timer: 'timer',
   leaderboard: 'leaderboard',
   leaders: 'leadership',
+  pushes: 'pushrooms',
 };
 
 // /setup <panel> subcommand name -> feature it belongs to.

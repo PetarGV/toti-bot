@@ -27,6 +27,7 @@ import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
+import { handlePushMessage, handlePushMessageDelete, pushConfig } from './pushrooms/handler.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -166,12 +167,33 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
 });
 
 client.on(Events.MessageCreate, async (message) => {
+  if (isEnabled('pushrooms')) {
+    handlePushMessage(message).catch(err => logger.error('Push room message failed:', err));
+  }
   try {
     await handleScoutReportMessage(message);
   } catch (err) {
     logger.error('messageCreate scout report handler crashed:', err);
     recordError(err);
   }
+});
+
+client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+  if (!isEnabled('pushrooms')) return;
+  try {
+    const msg = newMessage.partial ? await newMessage.fetch() : newMessage;
+    // Ignore embed-only updates (link previews): content must have changed,
+    // except in the feed channel where Travco embeds may arrive late.
+    if (oldMessage && !oldMessage.partial && oldMessage.content === msg.content && msg.channel?.name !== pushConfig().feedChannelName) return;
+    await handlePushMessage(msg, { edited: true });
+  } catch (err) {
+    logger.error('Push room edit failed:', err);
+  }
+});
+
+client.on(Events.MessageDelete, (message) => {
+  if (!isEnabled('pushrooms')) return;
+  handlePushMessageDelete(message).catch(err => logger.error('Push room delete failed:', err));
 });
 
 let shuttingDown = false;
