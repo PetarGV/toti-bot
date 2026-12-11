@@ -25,7 +25,7 @@ import { logger, flushLogs } from './utils/logger.js';
 import { recordError } from './utils/metrics.js';
 import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
-import { registerGuildCommands } from './commands/register.js';
+import { registerCommandsOnReady } from './commands/register.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -64,8 +64,9 @@ client.once('clientReady', async () => {
   if (isEnabled('onboarding')) startMemberSyncJob(client);
   if (isEnabled('defense')) startIntelDashboardJob(client);
   if (isEnabled('leadership') && process.env.ALLIANCE_TAG) startLeadershipJobs(client);
-  if (/^(1|true|yes)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
-    registerGuildCommands().catch(err => logger.error('Slash command registration failed:', err.message));
+  logger.info(`Config: GUILD_ID=${process.env.GUILD_ID ?? '(unset)'} FEATURES=${process.env.FEATURES ?? '(all)'} ALLIANCE_TAG=${process.env.ALLIANCE_TAG ?? '(unset)'} AUTO_DEPLOY_COMMANDS=${process.env.AUTO_DEPLOY_COMMANDS ?? '(unset)'}`);
+  if (!/^(0|false|no)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
+    registerCommandsOnReady(client).catch(err => logger.error('Slash command registration failed:', err));
   }
   catchUpStaleJobs(client).catch(err => logger.error('Startup catch-up failed:', err));
 });

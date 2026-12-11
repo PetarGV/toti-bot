@@ -11,3 +11,15 @@ export async function registerGuildCommands(env = process.env) {
   );
   return commandDefinitions.length;
 }
+
+// Register through the logged-in client, so the application id always matches
+// the token (no CLIENT_ID needed) and the guild is the one the bot is serving.
+export async function registerCommandsOnReady(client, env = process.env) {
+  const guildId = env.GUILD_ID;
+  const guild = guildId ? await client.guilds.fetch(guildId).catch(() => null) : null;
+  if (!guild) throw new Error(`Bot is not in guild ${guildId ?? '(GUILD_ID unset)'}`);
+  const set = await guild.commands.set(commandDefinitions);
+  const { logger } = await import('../utils/logger.js');
+  logger.info(`Registered ${set.size} slash commands in ${guild.name}: ${[...set.values()].map(c => c.name).join(', ')}`);
+  return set.size;
+}
