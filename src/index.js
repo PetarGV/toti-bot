@@ -24,6 +24,8 @@ import { refreshOpenCalls } from './handlers/calls.js';
 import { logger, flushLogs } from './utils/logger.js';
 import { recordError } from './utils/metrics.js';
 import { isEnabled } from './utils/features.js';
+import { startLeadershipJobs } from './jobs/leadership.js';
+import { registerGuildCommands } from './commands/register.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -61,6 +63,10 @@ client.once('clientReady', async () => {
   if (isEnabled('timer')) startTimerTickJob(client);
   if (isEnabled('onboarding')) startMemberSyncJob(client);
   if (isEnabled('defense')) startIntelDashboardJob(client);
+  if (isEnabled('leadership') && process.env.ALLIANCE_TAG) startLeadershipJobs(client);
+  if (/^(1|true|yes)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
+    registerGuildCommands().catch(err => logger.error('Slash command registration failed:', err.message));
+  }
   catchUpStaleJobs(client).catch(err => logger.error('Startup catch-up failed:', err));
 });
 

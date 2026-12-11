@@ -1,0 +1,173 @@
+// Pure logic for the weekly leaders' report. No Discord or DB access here so
+// it can be unit tested with plain objects.
+
+import { matchMemberToPlayer, memberDisplayName, normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
+
+// "-" only counts when spaced, so hyphenated names ("Annie-Case") survive.
+const SEPARATORS = /\s+[-–—]+>?\s+|\s*(?:[:|=→]|->|=>)\s*|\s+(?:sitters?|sat by)\b/i;
+
+// Which players have a sitter listed? The sitter list is free text, so we read
+// each line's "owner" part: the text before the first separator
+// ("Player - Sitter1, Sitter2", "Player: Sitter", "@Member → Sitter").
+// A leading <@id> mention is resolved to that member's display name.
+export function parseSitterOwners(text, memberNameById = new Map()) {
+  const owners = [];
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    let line = rawLine
+      .replace(/<@!?(\d+)>/g, (_, id) => memberNameById.get(id) ?? '')
+      .replace(/^\s*(?:(?:[>*•·#]+|[-–]\s|\d+[.)]\s)\s*)*/, '')
+      .replace(/[*_~`]/g, '')
+      .trim();
+    if (!line) continue;
+    const owner = line.split(SEPARATORS)[0];
+    const normalized = normalizeNameForMatch(owner);
+    if (normalized) owners.push(normalized);
+  }
+  return owners;
+}
+
+export function playersWithoutSitter(players, ownerNames) {
+  const owners = new Set(ownerNames);
+  const ownerList = [...owners];
+  return players.filter(p => {
+    const n = normalizeNameForMatch(p.player);
+    if (!n) return false;
+    if (owners.has(n)) return false;
+    // Owner part may carry extra words ("[AXE] Player", "Player (Gaul)").
+    return !ownerList.some(o => o.includes(n));
+  });
+}
+
+// members: [{ id, displayName, roleNames: string[], bot? }]
+// players: [{ uid, player, villages, population }] — alliance players only
+export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [] }) {
+  const humans = members.filter(m => !m.bot);
+  const normalizedPlayers = normalizePlayersForMatch(players);
+  const memberByUid = new Map();
+  const matchedMemberIds = new Set();
+
+  for (const member of humans) {
+    const result = matchMemberToPlayer(member, normalizedPlayers);
+    if (result.status !== 'matched') continue;
+    matchedMemberIds.add(member.id);
+    const list = memberByUid.get(result.player.uid) ?? [];
+    list.push(member);
+    memberByUid.set(result.player.uid, list);
+  }
+
+  const notOnDiscord = [];
+  const missingRole = [];
+  for (const player of players) {
+    const found = memberByUid.get(player.uid);
+    if (!found) { notOnDiscord.push(player); continue; }
+    if (!found.some(m => m.roleNames.includes(memberRoleName))) {
+      missingRole.push({ player, members: found });
+    }
+  }
+
+  const leaderSet = new Set(leaderRoleNames);
+  const roleButNotInGame = humans.filter(m =>
+    m.roleNames.includes(memberRoleName)
+    && !matchedMemberIds.has(m.id)
+    && !m.roleNames.some(r => leaderSet.has(r)),
+  );
+
+  return { notOnDiscord, missingRole, roleButNotInGame };
+}
+
+// current/previous: [{ uid, player, population, villages }]
+export function growthSince(current, previous) {
+  const prevByUid = new Map(previous.map(p => [p.uid, p]));
+  const curUids = new Set(current.map(p => p.uid));
+  const rows = [];
+  const joined = [];
+  for (const p of current) {
+    const before = prevByUid.get(p.uid);
+    if (!before) { joined.push(p); continue; }
+    rows.push({
+      ...p,
+      delta: Number(p.population ?? 0) - Number(before.population ?? 0),
+      villageDelta: Number(p.villages ?? 0) - Number(before.villages ?? 0),
+    });
+  }
+  const left = previous.filter(p => !curUids.has(p.uid));
+  rows.sort((a, b) => b.delta - a.delta || a.player.localeCompare(b.player));
+  return {
+    top: rows.filter(r => r.delta > 0).slice(0, 5),
+    stalled: rows.filter(r => r.delta <= 0).sort((a, b) => a.delta - b.delta || a.player.localeCompare(b.player)),
+    joined,
+    left,
+    averageDelta: rows.length ? Math.round(rows.reduce((s, r) => s + r.delta, 0) / rows.length) : 0,
+  };
+}
+
+function listOrNone(items, render, max = 40) {
+  if (items.length === 0) return '• none ✅';
+  const shown = items.slice(0, max).map(i => `• ${render(i)}`);
+  if (items.length > max) shown.push(`• …and ${items.length - max} more`);
+  return shown.join('\n');
+}
+
+const mention = m => `<@${m.id}>`;
+
+export function formatLeadersReport({
+  allianceTag, dateLabel, comparison, noSitter, sitterChannelFound, growth, growthBaseDay, mapAgeHours,
+}) {
+  const parts = [];
+  parts.push(`# 📋 ${allianceTag} weekly leaders' report — ${dateLabel}`);
+  if (mapAgeHours != null && mapAgeHours > 30) {
+    parts.push(`⚠️ Map data is ${Math.round(mapAgeHours)}h old, so this report may be out of date.`);
+  }
+
+  parts.push(`## 🎮 In ${allianceTag} in game but not on Discord (${comparison.notOnDiscord.length})`);
+  parts.push(listOrNone(comparison.notOnDiscord, p => `**${p.player}** (${p.population} pop, ${p.villages} vil)`));
+
+  parts.push(`## 🏷️ On Discord but missing the ${allianceTag} role (${comparison.missingRole.length})`);
+  parts.push(listOrNone(comparison.missingRole, r => `**${r.player.player}** → ${r.members.map(mention).join(', ')}`));
+
+  parts.push(`## ❓ Have the ${allianceTag} role but not found in ${allianceTag} in game (${comparison.roleButNotInGame.length})`);
+  parts.push('_Left the alliance, or their server nickname doesn\'t contain their game name._');
+  parts.push(listOrNone(comparison.roleButNotInGame, m => `${mention(m)} (${m.displayName})`));
+
+  if (sitterChannelFound) {
+    parts.push(`## 🪑 No sitter in the sitter list (${noSitter.length})`);
+    parts.push(listOrNone(noSitter, p => `**${p.player}**`));
+  } else {
+    parts.push('## 🪑 Sitters');
+    parts.push('⚠️ Sitter list channel not found, sitter check skipped.');
+  }
+
+  parts.push('## 📈 Growth this week');
+  if (!growth) {
+    parts.push('_Not enough history yet. The first comparison comes once the bot has a week of daily map snapshots._');
+  } else {
+    parts.push(`Compared with ${growthBaseDay}. Average change: **${growth.averageDelta >= 0 ? '+' : ''}${growth.averageDelta}** pop.`);
+    parts.push('**Top growers**');
+    parts.push(listOrNone(growth.top, r => `**${r.player}** +${r.delta} (${r.population} pop)`));
+    parts.push(`**No growth or shrinking (${growth.stalled.length})**`);
+    parts.push(listOrNone(growth.stalled, r => `**${r.player}** ${r.delta >= 0 ? '+' : ''}${r.delta} (${r.population} pop${r.villageDelta < 0 ? `, ${r.villageDelta} village` : ''})`));
+    if (growth.joined.length) parts.push(`**Joined ${allianceTag}:** ${growth.joined.map(p => p.player).join(', ')}`);
+    if (growth.left.length) parts.push(`**Left ${allianceTag}:** ${growth.left.map(p => p.player).join(', ')}`);
+  }
+
+  return parts.join('\n');
+}
+
+// Split text into Discord-sized messages on line boundaries.
+export function chunkMessage(text, limit = 1900) {
+  const chunks = [];
+  let current = '';
+  for (const line of text.split('\n')) {
+    const piece = line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
+    if (current.length + piece.length + 1 > limit) {
+      if (current) chunks.push(current);
+      current = piece;
+    } else {
+      current = current ? `${current}\n${piece}` : piece;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+export { memberDisplayName };

@@ -6,12 +6,13 @@ import { setAccountCoords, upsertAccountFromMap } from './travianAccounts.js';
 import { matchMemberToPlayer, getTravianPlayersFromMap } from '../utils/memberMapMonitor.js';
 import { assignRolesFromIgn } from './memberRoles.js';
 import { logger } from '../utils/logger.js';
+import { leadershipConfig } from '../leadership/config.js';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder,
   TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits,
 } from 'discord.js';
 
-const LEADERSHIP_ROLE_NAMES = ['Cesar', 'Imperators'];
+const LEADERSHIP_ROLE_NAMES = leadershipConfig().leaderRoleNames;
 
 async function createMemberOnboardingChannel(member) {
   const categoryId = getConfig('onboarding_category_id');

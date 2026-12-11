@@ -10,6 +10,7 @@ Discord bot for Travian T4.6 alliance coordination. Pinned button panels for res
 - **Scout requests** — dedicated coordination channels, one official screenshot archive, 24h cleanup after report submission
 - **map.sql integration** - daily fetch, `/whois <coords>` lookup, and nearby village intel from cached map data
 - **Discord/member map sync** - admin scan matches Discord display names to Travian players while ignoring case and symbols
+- **Leadership reports** — weekly leaders' report (Discord vs game roster, missing sitters, weekly growth) and personal-room upkeep; see [docs/LEADERSHIP.md](docs/LEADERSHIP.md)
 - **User profiles** — IGN, home coords, tribe, opt-in DM notifications, auto-fill in modals
 - **Status & leaderboards** — personal dashboard, top pushers / defenders / scouts
 - **Personal timer** — recurring channel-mention reminder (auto-deletes after 30s)
