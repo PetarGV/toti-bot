@@ -3,7 +3,7 @@
 
 import cron from 'node-cron';
 import { ChannelType, PermissionFlagsBits, OverwriteType } from 'discord.js';
-import { getConfig } from '../db/client.js';
+import { getConfig, prepare } from '../db/client.js';
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
 import { unixNow } from '../utils/time.js';
@@ -27,6 +27,7 @@ function plainMember(m) {
     id: m.id,
     bot: m.user?.bot ?? false,
     displayName: memberDisplayName(m),
+    altNames: [m.user?.username, m.user?.globalName].filter(Boolean),
     roleNames: [...m.roles.cache.values()].map(r => r.name),
   };
 }
@@ -84,8 +85,14 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
   const players = currentAlliancePlayers(cfg.allianceTag);
   if (players.length === 0) throw new Error(`No ${cfg.allianceTag} players in the map data. Has the map been fetched?`);
 
+  const linksById = new Map();
+  for (const row of prepare('SELECT discord_id, ign FROM user_ign_links').all()) {
+    const list = linksById.get(row.discord_id) ?? [];
+    list.push(row.ign);
+    linksById.set(row.discord_id, list);
+  }
   const comparison = compareDiscordToGame({
-    members, players, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames,
+    members, players, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, linksById,
   });
 
   const sitterText = await readSitterText(guild, cfg);
@@ -105,6 +112,7 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
     comparison,
     noSitter,
     sitterChannelFound: sitterText != null,
+    sitterListEmpty: sitterText != null && sitterText.trim() === '',
     growth,
     growthBaseDay: base?.day,
     mapAgeHours: lastFetch ? (unixNow() - lastFetch) / 3600 : null,
