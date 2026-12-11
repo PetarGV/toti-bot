@@ -1,4 +1,5 @@
 import { runLeadersReport, runRoomsUpkeep } from '../jobs/leadership.js';
+import { runActivityReport } from '../jobs/activity.js';
 import { logger } from '../utils/logger.js';
 
 export async function handleLeadersCommand(interaction) {
@@ -14,6 +15,11 @@ export async function handleLeadersCommand(interaction) {
       return interaction.editReply({
         content: `✅ Rooms checked: ${created.length} created, ${plan.missing.length} without a room, ${plan.ownerless.length} ownerless${sorted ? ', re-sorted' : ''}. Details in the reports channel.`,
       });
+    }
+    if (sub === 'activity') {
+      const { channel, scorecard } = await runActivityReport(interaction.client);
+      const red = scorecard.rows.filter(r => r.status === 'red').length;
+      return interaction.editReply({ content: `✅ Activity scorecard posted in <#${channel.id}> (${scorecard.rows.length} players, ${red} red).` });
     }
     return interaction.editReply({ content: 'Unknown subcommand.' });
   } catch (err) {

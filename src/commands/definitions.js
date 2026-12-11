@@ -46,6 +46,10 @@ const leadersCommand = new SlashCommandBuilder()
   .addSubcommand(s =>
     s.setName('rooms')
       .setDescription('Run personal-room upkeep now (missing/ownerless rooms, alphabetical order)')
+  )
+  .addSubcommand(s =>
+    s.setName('activity')
+      .setDescription('Post the activity scorecard now (growth ranking, push/def, 🟢🟡🔴)')
   );
 
 const pushesCommand = new SlashCommandBuilder()
