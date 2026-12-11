@@ -183,15 +183,23 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   }
 
   let sorted = false;
+  let sortError = null;
   plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
   if (plan.needsSort) {
-    const base = Math.min(...plan.sorted.map(c => c.position));
-    await guild.channels.setPositions(plan.sorted.map((c, i) => ({ channel: c.id, position: base + i })));
-    sorted = true;
+    try {
+      const base = Math.min(...plan.sorted.map(c => c.position));
+      await guild.channels.setPositions(plan.sorted.map((c, i) => ({ channel: c.id, position: base + i })));
+      sorted = true;
+    } catch (err) {
+      // Usually Missing Access: rooms not synced to the category don't
+      // inherit the bot's View permission. Still post the rest of the report.
+      sortError = err.message;
+      logger.warn('Rooms re-sort failed:', err.message);
+    }
   }
 
   const channel = await ensureReportsChannel(guild, cfg);
-  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, autoCreate: cfg.roomsAutoCreate }));
+  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate }));
   return { created, sorted, plan };
 }
 

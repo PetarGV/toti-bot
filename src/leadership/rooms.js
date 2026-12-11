@@ -42,9 +42,10 @@ export function roomNameFor(name) {
     .slice(0, 90) || 'member';
 }
 
-export function formatRoomsReport({ dateLabel, plan, created = [], sorted = false, autoCreate }) {
+export function formatRoomsReport({ dateLabel, plan, created = [], sorted = false, sortError = null, autoCreate }) {
   const lines = [`# 🏠 Personal rooms upkeep — ${dateLabel}`];
   if (sorted) lines.push('🔤 Rooms re-sorted alphabetically.');
+  if (sortError) lines.push(`⚠️ Couldn't re-sort rooms alphabetically: ${sortError}`);
   if (created.length) {
     lines.push(`## ✅ Rooms created (${created.length})`);
     lines.push(...created.map(c => `• <#${c.channelId}> for <@${c.memberId}>`));
