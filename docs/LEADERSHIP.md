@@ -57,6 +57,21 @@ Skipped for leaders, bots and anyone who already owns a room. The room gets the
 category's permissions plus the member, is named after the game name, gets a
 welcome post, and the category is re-sorted alphabetically.
 
+## Travco push rooms (feature `pushrooms`)
+
+- When TravcoTools posts a **New resource push** embed in `#push-req`
+  (`PUSH_FEED_CHANNEL_NAME`), the bot opens a room in the **Pushes** category
+  (`PUSH_ROOMS_CATEGORY_NAME`, created if missing, AXE can view and post).
+- Members post what they sent; each line is read on its own: `sent 20k`,
+  `2000 sent`, `+5k`, `11200`, `Jester sent 10k`, `10k from Jester`. Future
+  tense (`will send`) and lines with two amounts are ignored. Editing or
+  deleting the message updates the tally.
+- Travco **resources sent** embeds in the same channel update the Travco total;
+  the room shows Travco + Discord (a shipment reported in both counts twice).
+- At the target the room posts a closing message and is renamed `done-…`.
+  Rooms are never deleted by the bot.
+- `/pushes leaderboard [week|month|all]` and `/pushes status` (in a room).
+
 ## Bot permissions
 
 View Channels, Send Messages, Embed Links, Read Message History, Manage
