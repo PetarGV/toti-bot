@@ -26,6 +26,7 @@ import { recordError } from './utils/metrics.js';
 import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { registerCommandsOnReady } from './commands/register.js';
+import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -44,6 +45,7 @@ const client = new Client({
     Partials.Message,
     Partials.Channel,
     Partials.Reaction,
+    Partials.GuildMember,
   ],
 });
 
@@ -63,7 +65,13 @@ client.once('clientReady', async () => {
   if (isEnabled('timer')) startTimerTickJob(client);
   if (isEnabled('onboarding')) startMemberSyncJob(client);
   if (isEnabled('defense')) startIntelDashboardJob(client);
-  if (isEnabled('leadership') && process.env.ALLIANCE_TAG) startLeadershipJobs(client);
+  if (isEnabled('leadership') && process.env.ALLIANCE_TAG) {
+    startLeadershipJobs(client);
+    // Cache every member so role changes arrive with the "before" state, which
+    // the newcomer-room trigger needs to see that the AXE role is new.
+    const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
+    if (g) g.members.fetch().then(m => logger.info(`Cached ${m.size} members`)).catch(err => logger.warn('Member prefetch failed:', err.message));
+  }
   logger.info(`Config: GUILD_ID=${process.env.GUILD_ID ?? '(unset)'} FEATURES=${process.env.FEATURES ?? '(all)'} ALLIANCE_TAG=${process.env.ALLIANCE_TAG ?? '(unset)'} AUTO_DEPLOY_COMMANDS=${process.env.AUTO_DEPLOY_COMMANDS ?? '(unset)'}`);
   if (!/^(0|false|no)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
     registerCommandsOnReady(client).catch(err => logger.error('Slash command registration failed:', err));
@@ -121,6 +129,9 @@ client.on('interactionCreate', async (interaction) => {
 });
 
 client.on(Events.GuildMemberAdd, async (member) => {
+  if (isEnabled('leadership')) {
+    handleNewcomerRoom(null, member).catch(err => logger.error('Newcomer room (join) failed:', err));
+  }
   if (!isEnabled('onboarding')) return;
   try {
     await handleGuildMemberAdd(member);
@@ -128,6 +139,11 @@ client.on(Events.GuildMemberAdd, async (member) => {
     logger.error('guildMemberAdd handler crashed:', err);
     recordError(err);
   }
+});
+
+client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
+  if (!isEnabled('leadership')) return;
+  handleNewcomerRoom(oldMember, newMember).catch(err => logger.error('Newcomer room (update) failed:', err));
 });
 
 client.on(Events.GuildMemberRemove, async (member) => {

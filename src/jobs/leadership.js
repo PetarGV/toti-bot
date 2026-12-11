@@ -137,6 +137,75 @@ export async function runLeadersReport(client, cfg = leadershipConfig()) {
 // Case-, emoji- and symbol-insensitive ("🏠 PERSONAL ROOMS" matches "Personal rooms").
 const looseName = s => String(s).toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
 
+// Rooms in the category, with the members who have their own View overwrite.
+export function roomChannels(guild, category) {
+  return guild.channels.cache
+    .filter(c => c.parentId === category.id && c.type === ChannelType.GuildText)
+    .map(c => ({
+      id: c.id,
+      name: c.name,
+      position: c.rawPosition,
+      memberOverwriteIds: [...c.permissionOverwrites.cache.values()]
+        .filter(o => o.type === OverwriteType.Member && o.allow.has(PermissionFlagsBits.ViewChannel))
+        .map(o => o.id),
+    }));
+}
+
+export async function sortRooms(guild, category) {
+  const channels = roomChannels(guild, category);
+  const sortedList = [...channels].sort((a, b) => a.name.localeCompare(b.name));
+  const current = [...channels].sort((a, b) => a.position - b.position);
+  if (!sortedList.some((ch, i) => ch.id !== current[i].id)) return { sorted: false, sortError: null };
+  try {
+    const base = Math.min(...sortedList.map(c => c.position));
+    await guild.channels.setPositions(sortedList.map((c, i) => ({ channel: c.id, position: base + i })));
+    return { sorted: true, sortError: null };
+  } catch (err) {
+    // Usually Missing Access: rooms not synced to the category don't inherit
+    // the bot's View permission.
+    logger.warn('Rooms re-sort failed:', err.message);
+    return { sorted: false, sortError: err.message };
+  }
+}
+
+export function welcomeText(memberId, allianceTag) {
+  return [
+    `👋 Welcome to ${allianceTag || 'the alliance'}, <@${memberId}>!`,
+    'This is your personal room. Only you and the leaders can see it.',
+    'Please post your sitters here in this room, and ask the leaders anything you need.',
+  ].join('\n');
+}
+
+// member: plainMember() shape. Creates the room (category permissions + the
+// member), posts the welcome and, unless told not to, re-sorts the category.
+export async function createPersonalRoom(guild, category, member, players, { sort = true, cfg = leadershipConfig() } = {}) {
+  const match = matchMemberToPlayer(member, players);
+  const name = roomNameFor(match.status === 'matched' ? match.player.player : member.displayName);
+  const overwrites = [...category.permissionOverwrites.cache.values()].map(o => ({
+    id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield,
+  }));
+  overwrites.push({
+    id: member.id,
+    type: OverwriteType.Member,
+    allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+  });
+  const ch = await guild.channels.create({
+    name, type: ChannelType.GuildText, parent: category.id, permissionOverwrites: overwrites,
+    reason: `Personal room for ${member.displayName}`,
+  });
+  await ch.send({ content: welcomeText(member.id, cfg.allianceTag), allowedMentions: { users: [member.id] } })
+    .catch(err => logger.warn('Welcome post failed:', err.message));
+  if (sort) await sortRooms(guild, category);
+  logger.info(`Created personal room #${ch.name} for ${member.displayName}`);
+  return ch;
+}
+
+export function findRoomsCategory(guild, cfg = leadershipConfig()) {
+  return cfg.roomsCategoryName ? findCategory(guild, cfg.roomsCategoryName) : null;
+}
+
+export { plainMember };
+
 function findCategory(guild, name) {
   return guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && looseName(c.name) === looseName(name)) ?? null;
 }
@@ -151,16 +220,7 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
 
   const fetched = await guild.members.fetch();
   const members = [...fetched.values()].map(plainMember);
-  const rooms = () => guild.channels.cache
-    .filter(c => c.parentId === category.id && c.type === ChannelType.GuildText)
-    .map(c => ({
-      id: c.id,
-      name: c.name,
-      position: c.rawPosition,
-      memberOverwriteIds: [...c.permissionOverwrites.cache.values()]
-        .filter(o => o.type === OverwriteType.Member && o.allow.has(PermissionFlagsBits.ViewChannel))
-        .map(o => o.id),
-    }));
+  const rooms = () => roomChannels(guild, category);
 
   let plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
 
@@ -168,43 +228,13 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   if (cfg.roomsAutoCreate) {
     const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
     for (const m of plan.missing.slice(0, cfg.roomsAutoCreateMax)) {
-      const match = matchMemberToPlayer(m, players);
-      const name = roomNameFor(match.status === 'matched' ? match.player.player : m.displayName);
-      const overwrites = [...category.permissionOverwrites.cache.values()].map(o => ({
-        id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield,
-      }));
-      overwrites.push({
-        id: m.id,
-        type: OverwriteType.Member,
-        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
-      });
-      const ch = await guild.channels.create({
-        name, type: ChannelType.GuildText, parent: category.id, permissionOverwrites: overwrites,
-        reason: `Personal room for ${m.displayName}`,
-      });
-      await ch.send({
-        content: `👋 Welcome <@${m.id}>! This is your personal room. Only you and the leaders can see it.\nPost your sitters here, and ask the leaders anything.`,
-        allowedMentions: { users: [m.id] },
-      }).catch(err => logger.warn('Welcome post failed:', err.message));
+      const ch = await createPersonalRoom(guild, category, m, players, { sort: false });
       created.push({ memberId: m.id, channelId: ch.id });
     }
   }
 
-  let sorted = false;
-  let sortError = null;
   plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
-  if (plan.needsSort) {
-    try {
-      const base = Math.min(...plan.sorted.map(c => c.position));
-      await guild.channels.setPositions(plan.sorted.map((c, i) => ({ channel: c.id, position: base + i })));
-      sorted = true;
-    } catch (err) {
-      // Usually Missing Access: rooms not synced to the category don't
-      // inherit the bot's View permission. Still post the rest of the report.
-      sortError = err.message;
-      logger.warn('Rooms re-sort failed:', err.message);
-    }
-  }
+  const { sorted, sortError } = await sortRooms(guild, category);
 
   const channel = await ensureReportsChannel(guild, cfg);
   await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate }));
