@@ -2,6 +2,7 @@ import { handleSetup, handleAdmin } from '../commands/admin.js';
 import { handleReport } from '../commands/report.js';
 import { handleLeadersCommand } from './leaders.js';
 import { handlePushesCommand } from './pushes.js';
+import { handleFarmsCommand } from './farms.js';
 import { handleWhoisCommand, handleWhoisButton, handleWhoisModalSubmit } from './whois.js';
 import { handleNearbyCommand, handleNearbyButton, handleNearbyModalSubmit } from './nearby.js';
 import { formatDeadline } from '../utils/time.js';
@@ -161,6 +162,7 @@ export async function routeCommand(interaction) {
       case 'admin':     return await handleAdmin(interaction);
       case 'leaders':   return await handleLeadersCommand(interaction);
       case 'pushes':    return await handlePushesCommand(interaction);
+      case 'farms':     return await handleFarmsCommand(interaction);
       case 'report':    return await handleReport(interaction);
       case 'whois':     return await handleWhoisCommand(interaction);
       case 'nearby':    return await handleNearbyCommand(interaction);

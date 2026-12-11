@@ -22,11 +22,14 @@ import { handleTranslateReaction } from './handlers/translateReaction.js';
 import { handleScoutReportMessage } from './handlers/scoutReportUpload.js';
 import { refreshOpenCalls } from './handlers/calls.js';
 import { logger, flushLogs } from './utils/logger.js';
+import { fetchAllMembers } from './utils/members.js';
 import { recordError } from './utils/metrics.js';
 import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { startActivityJob } from './jobs/activity.js';
+import { registerMapWatch } from './jobs/mapWatch.js';
 import { ingestFeedMessage } from './activity/ingest.js';
+import { handleDefFeedMessage } from './defhelper/handler.js';
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
 import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
@@ -71,10 +74,11 @@ client.once('clientReady', async () => {
   if (isEnabled('leadership') && process.env.ALLIANCE_TAG) {
     startLeadershipJobs(client);
     startActivityJob(client);
+    registerMapWatch(client);
     // Cache every member so role changes arrive with the "before" state, which
     // the newcomer-room trigger needs to see that the AXE role is new.
     const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
-    if (g) g.members.fetch().then(m => logger.info(`Cached ${m.size} members`)).catch(err => logger.warn('Member prefetch failed:', err.message));
+    if (g) fetchAllMembers(g).then(m => logger.info(`Cached ${m.size} members`)).catch(err => logger.warn('Member prefetch failed:', err.message));
   }
   logger.info(`Config: GUILD_ID=${process.env.GUILD_ID ?? '(unset)'} FEATURES=${process.env.FEATURES ?? '(all)'} ALLIANCE_TAG=${process.env.ALLIANCE_TAG ?? '(unset)'} AUTO_DEPLOY_COMMANDS=${process.env.AUTO_DEPLOY_COMMANDS ?? '(unset)'}`);
   if (!/^(0|false|no)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
@@ -172,6 +176,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
 function ingestActivity(message) {
   if (!isEnabled('leadership')) return;
   try { ingestFeedMessage(message); } catch (err) { logger.error('Activity feed ingest failed:', err); }
+  handleDefFeedMessage(message).catch(err => logger.error('Def call helper failed:', err));
 }
 
 client.on(Events.MessageCreate, async (message) => {

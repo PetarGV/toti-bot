@@ -5,6 +5,11 @@ import { unixNow } from '../utils/time.js';
 import { inc, set } from '../utils/metrics.js';
 import { getPrimaryGuild, getNotificationsChannel } from '../utils/guild.js';
 import { recordAllianceSnapshot } from '../leadership/history.js';
+import { keepPreviousMap } from '../mapwatch/watch.js';
+import { recordPlayerSnapshot } from '../mapwatch/farms.js';
+
+// Called with no arguments after each successful fetch (map watch posts).
+export const mapFetchHooks = [];
 
 // Travian map.sql has changed over time. Older exports had 11 values, while
 // current exports include extra fields after population and may use "" strings.
@@ -231,6 +236,12 @@ export async function fetchMap() {
     for (const r of rows) ins.run(...r);
   });
 
+  try {
+    keepPreviousMap();
+  } catch (err) {
+    logger.warn('Keeping previous map failed:', err.message);
+  }
+
   insertAll(rows);
 
   setConfig('last_fetch_at', unixNow());
@@ -240,6 +251,14 @@ export async function fetchMap() {
     recordAllianceSnapshot();
   } catch (err) {
     logger.warn('Alliance population snapshot failed:', err.message);
+  }
+  try {
+    recordPlayerSnapshot();
+  } catch (err) {
+    logger.warn('Player population snapshot failed:', err.message);
+  }
+  for (const hook of mapFetchHooks) {
+    Promise.resolve().then(hook).catch(err => logger.warn('Map fetch hook failed:', err.message));
   }
 
   inc('mapFetches');

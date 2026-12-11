@@ -24,6 +24,7 @@ export function leadershipConfig(env = process.env) {
     // When the reports channel is missing it is created next to this channel,
     // inheriting its category's (leaders-only) permissions.
     leadershipChannelName: (env.LEADERSHIP_CHANNEL_NAME ?? 'leadership').trim(),
+    reserveChannelName: (env.RESERVE_CHANNEL_NAME ?? 'settle-chief-reserve').trim(),
     sitterChannelName: (env.SITTER_CHANNEL_NAME ?? 'sitter-list').trim(),
     roomsCategoryName: (env.ROOMS_CATEGORY_NAME ?? '').trim(),
     roomsAutoCreate: flag(env.ROOMS_AUTO_CREATE),

@@ -42,6 +42,7 @@ export const COMMAND_FEATURES = {
   leaderboard: 'leaderboard',
   leaders: 'leadership',
   pushes: 'pushrooms',
+  farms: 'map',
 };
 
 // /setup <panel> subcommand name -> feature it belongs to.

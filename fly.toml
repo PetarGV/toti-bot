@@ -21,6 +21,7 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   ROOMS_CATEGORY_NAME = "Personal rooms"   # matched ignoring case, emoji and symbols
   ROOMS_AUTO_CREATE = "true"   # rooms for newcomers (AXE role given or name matches AXE) + Saturday upkeep
   PUSH_FEED_CHANNEL_NAME = "push-req"   # Travco "resource push" + "resources sent" feed
+  FRIENDLY_TAGS = "AA,CZ-SK,RoR"   # never flagged by map watch or /farms
   PUSH_ROOMS_CATEGORY_NAME = "Pushes"   # created if missing (AXE can view/post)
   REPORT_TZ = "Europe/Sofia"
   AUTO_DEPLOY_COMMANDS = "true"

@@ -32,6 +32,8 @@ and symbols, the same way as `/admin sync-members`.
 
 Run now: `/leaders report`.
 
+The Sunday report ends with a weekly to-do: clean up #settle-chief-reserve (`RESERVE_CHANNEL_NAME`), members waiting without the alliance role, copy sitters into the sitter list.
+
 ## Personal-room upkeep (Saturday 18:00, `REPORT_TZ`)
 
 Only when `ROOMS_CATEGORY_NAME` is set. A room's owner is the non-leader member
@@ -85,6 +87,18 @@ Posted in the reports channel, also on demand with `/leaders activity`.
 - Travco troop-update freshness isn't included: Travco needs a login the bot doesn't have.
 
 The bot needs View + Read History on the def and push feed channels. Only contributions after this feature went live are counted.
+
+## Def call helper (on by default, `DEF_HELPER=false` turns it off)
+
+For each new Travco def call in the def feed channel, the bot replies with the alliance members who can land in time, split into infantry and cavalry-only, and pings only them (max `DEF_HELPER_MAX_PINGS`, default 25; `DEF_HELPER_PING=false` lists without pinging). ETA = closest village, tribe's main def unit speed (`TRAVIAN_SPEED`, default 1), no Tournament Square or artefacts. Impact times: Discord timestamps, `YYYY-MM-DD HH:MM:SS` / `DD.MM.YYYY HH:MM:SS` in `TRAVIAN_TZ` (default UTC), `HH:MM:SS`, or `in 2h 30m`. If the time can't be read, the closest members are listed without pings, and the raw embed is logged. Calls, who could reach them, who was pinged, and Travco "troops sent" answers are stored (`def_calls`, `def_call_reach`, `def_call_responses`) for later analytics; `/leaders defcalls` shows a summary.
+
+## Map watch (after each daily map fetch, `MAP_WATCH=false` turns it off)
+
+Compares the previous map with the new one and posts in the reports channel: alliance villages lost (destroyed or conquered), sharp population drops (≥`MAP_WATCH_DROP_PCT`% and ≥`MAP_WATCH_DROP_MIN`), enemies that conquered or settled within `MAP_WATCH_RADIUS` (default 15) fields of an alliance village. `FRIENDLY_TAGS` are never flagged. Posts nothing on a quiet day.
+
+## /farms
+
+`/farms x y [radius] [max_pop] [days]`: villages of players whose population hasn't grown for `days` (default 3) daily snapshots, nearest first, alliance and `FRIENDLY_TAGS` excluded. Needs days+1 daily snapshots.
 
 ## Bot permissions
 

@@ -6,12 +6,13 @@ import { ChannelType, PermissionFlagsBits, OverwriteType } from 'discord.js';
 import { getConfig, prepare } from '../db/client.js';
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
+import { fetchAllMembers } from '../utils/members.js';
 import { unixNow } from '../utils/time.js';
 import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo } from '../leadership/history.js';
 import {
   compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
-  formatLeadersReport, chunkMessage, memberDisplayName,
+  formatLeadersReport, chunkMessage, memberDisplayName, waitingForRole,
 } from '../leadership/report.js';
 import { planRoomUpkeep, roomNameFor, formatRoomsReport } from '../leadership/rooms.js';
 import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
@@ -81,7 +82,7 @@ async function readSitterText(guild, cfg) {
 
 export async function buildLeadersReportText(guild, cfg = leadershipConfig(), now = new Date()) {
   if (!cfg.allianceTag) throw new Error('ALLIANCE_TAG is not set.');
-  const members = [...(await guild.members.fetch()).values()].map(plainMember);
+  const members = [...(await fetchAllMembers(guild)).values()].map(plainMember);
   const players = currentAlliancePlayers(cfg.allianceTag);
   if (players.length === 0) throw new Error(`No ${cfg.allianceTag} players in the map data. Has the map been fetched?`);
 
@@ -116,6 +117,11 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
     growth,
     growthBaseDay: base?.day,
     mapAgeHours: lastFetch ? (unixNow() - lastFetch) / 3600 : null,
+    todo: {
+      reserveChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.reserveChannelName))?.id ?? null,
+      sitterChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.sitterChannelName))?.id ?? null,
+      waiting: waitingForRole(members, cfg.memberRoleName, cfg.leaderRoleNames),
+    },
   });
 }
 
@@ -218,7 +224,7 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const category = findCategory(guild, cfg.roomsCategoryName);
   if (!category) throw new Error(`Category "${cfg.roomsCategoryName}" not found.`);
 
-  const fetched = await guild.members.fetch();
+  const fetched = await fetchAllMembers(guild);
   const members = [...fetched.values()].map(plainMember);
   const rooms = () => roomChannels(guild, category);
 
