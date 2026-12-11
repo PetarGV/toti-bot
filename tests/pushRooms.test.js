@@ -80,3 +80,9 @@ test('push store tallies entries, edits, deletes and the leaderboard', async () 
   assert.match(totalsLine(room, 25000), /35,000 \/ 100,000\*\* \(35%\)/);
   assert.deepEqual(leaderboard(0).map(r => [r.name, r.total]), [['A', 25000]]);
 });
+
+test('feed channel matches names with emoji', async () => {
+  const { isFeedChannel } = await import('../src/pushrooms/handler.js');
+  assert.equal(isFeedChannel({ name: '🌾push-req🌾' }, { feedChannelName: 'push-req' }), true);
+  assert.equal(isFeedChannel({ name: 'push-requests-old' }, { feedChannelName: 'push-req' }), false);
+});

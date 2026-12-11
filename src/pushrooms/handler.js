@@ -28,8 +28,11 @@ export function totalsLine(room, discord) {
   return `Recorded: **${fmt(recorded)} / ${fmt(room.target)}** (${pct}%) · Remaining: ${fmt(remaining)}\nTravco: ${fmt(room.travco_total ?? 0)} · Discord: ${fmt(discord)}`;
 }
 
-function isFeedChannel(channel, cfg) {
-  return channel?.name === cfg.feedChannelName;
+// Channel names often carry emoji ("🌾push-req🌾"): compare letters/digits only.
+export const looseName = s => String(s ?? '').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
+
+export function isFeedChannel(channel, cfg = pushConfig()) {
+  return !!channel?.name && looseName(channel.name) === looseName(cfg.feedChannelName);
 }
 
 async function ensureCategory(guild, feedChannel, cfg) {

@@ -27,7 +27,7 @@ import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
-import { handlePushMessage, handlePushMessageDelete, pushConfig } from './pushrooms/handler.js';
+import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -184,7 +184,7 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
     const msg = newMessage.partial ? await newMessage.fetch() : newMessage;
     // Ignore embed-only updates (link previews): content must have changed,
     // except in the feed channel where Travco embeds may arrive late.
-    if (oldMessage && !oldMessage.partial && oldMessage.content === msg.content && msg.channel?.name !== pushConfig().feedChannelName) return;
+    if (oldMessage && !oldMessage.partial && oldMessage.content === msg.content && !isFeedChannel(msg.channel)) return;
     await handlePushMessage(msg, { edited: true });
   } catch (err) {
     logger.error('Push room edit failed:', err);
