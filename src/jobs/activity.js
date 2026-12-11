@@ -4,6 +4,7 @@ import cron from 'node-cron';
 import { prepare } from '../db/client.js';
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
+import { fetchAllMembers } from '../utils/members.js';
 import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo, ensureHistoryTable, dayString } from '../leadership/history.js';
 import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
@@ -68,7 +69,7 @@ export async function buildActivityReport(guild, cfg = leadershipConfig(), now =
   ensureHistoryTable();
   const players = currentAlliancePlayers(cfg.allianceTag);
   if (players.length === 0) throw new Error(`No ${cfg.allianceTag} players in the map data. Has the map been fetched?`);
-  const members = [...(await guild.members.fetch()).values()].map(plainMember).filter(m => !m.bot);
+  const members = [...(await fetchAllMembers(guild)).values()].map(plainMember).filter(m => !m.bot);
   const resolver = makeResolver(players, members, linksById());
 
   const base = snapshotDaysAgo(7, now);
