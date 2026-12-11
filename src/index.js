@@ -25,9 +25,11 @@ import { logger, flushLogs } from './utils/logger.js';
 import { recordError } from './utils/metrics.js';
 import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
+import { startActivityJob } from './jobs/activity.js';
+import { ingestFeedMessage } from './activity/ingest.js';
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
-import { handlePushMessage, handlePushMessageDelete, pushConfig } from './pushrooms/handler.js';
+import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -68,6 +70,7 @@ client.once('clientReady', async () => {
   if (isEnabled('defense')) startIntelDashboardJob(client);
   if (isEnabled('leadership') && process.env.ALLIANCE_TAG) {
     startLeadershipJobs(client);
+    startActivityJob(client);
     // Cache every member so role changes arrive with the "before" state, which
     // the newcomer-room trigger needs to see that the AXE role is new.
     const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
@@ -166,7 +169,13 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   }
 });
 
+function ingestActivity(message) {
+  if (!isEnabled('leadership')) return;
+  try { ingestFeedMessage(message); } catch (err) { logger.error('Activity feed ingest failed:', err); }
+}
+
 client.on(Events.MessageCreate, async (message) => {
+  ingestActivity(message);
   if (isEnabled('pushrooms')) {
     handlePushMessage(message).catch(err => logger.error('Push room message failed:', err));
   }
@@ -179,12 +188,14 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
-  if (!isEnabled('pushrooms')) return;
+  if (!isEnabled('pushrooms') && !isEnabled('leadership')) return;
   try {
     const msg = newMessage.partial ? await newMessage.fetch() : newMessage;
+    ingestActivity(msg);
+    if (!isEnabled('pushrooms')) return;
     // Ignore embed-only updates (link previews): content must have changed,
     // except in the feed channel where Travco embeds may arrive late.
-    if (oldMessage && !oldMessage.partial && oldMessage.content === msg.content && msg.channel?.name !== pushConfig().feedChannelName) return;
+    if (oldMessage && !oldMessage.partial && oldMessage.content === msg.content && !isFeedChannel(msg.channel)) return;
     await handlePushMessage(msg, { edited: true });
   } catch (err) {
     logger.error('Push room edit failed:', err);

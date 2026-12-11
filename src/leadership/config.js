@@ -32,6 +32,11 @@ export function leadershipConfig(env = process.env) {
     // node-cron expressions, evaluated in `timezone`.
     reportCron: (env.LEADERS_REPORT_CRON ?? '0 18 * * 0').trim(), // Sunday 18:00
     roomsCron: (env.ROOMS_UPKEEP_CRON ?? '0 18 * * 6').trim(),    // Saturday 18:00
+    activityCron: (env.ACTIVITY_REPORT_CRON ?? '15 18 * * 0').trim(), // Sunday 18:15
+    // Days in a row without population growth before a player is flagged.
+    stallDays: Number.parseInt(env.ACTIVITY_STALL_DAYS ?? '3', 10) || 3,
+    defFeedChannelName: (env.DEF_FEED_CHANNEL_NAME ?? 'def-call').trim(),
+    pushFeedChannelName: (env.PUSH_FEED_CHANNEL_NAME ?? 'push-req').trim(),
     historyRetainDays: Number.parseInt(env.POP_HISTORY_DAYS ?? '120', 10) || 120,
   };
 }
