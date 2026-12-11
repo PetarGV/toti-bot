@@ -1,0 +1,209 @@
+// Weekly leaders' report + personal-room upkeep (Discord side). Pure logic
+// lives in src/leadership/*; this file talks to Discord and schedules runs.
+
+import cron from 'node-cron';
+import { ChannelType, PermissionFlagsBits, OverwriteType } from 'discord.js';
+import { getConfig } from '../db/client.js';
+import { getPrimaryGuild } from '../utils/guild.js';
+import { logger } from '../utils/logger.js';
+import { unixNow } from '../utils/time.js';
+import { leadershipConfig } from '../leadership/config.js';
+import { currentAlliancePlayers, snapshotDaysAgo } from '../leadership/history.js';
+import {
+  compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
+  formatLeadersReport, chunkMessage, memberDisplayName,
+} from '../leadership/report.js';
+import { planRoomUpkeep, roomNameFor, formatRoomsReport } from '../leadership/rooms.js';
+import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
+
+const NO_PINGS = { parse: [] };
+
+function findTextChannel(guild, name) {
+  return guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === name) ?? null;
+}
+
+function plainMember(m) {
+  return {
+    id: m.id,
+    bot: m.user?.bot ?? false,
+    displayName: memberDisplayName(m),
+    roleNames: [...m.roles.cache.values()].map(r => r.name),
+  };
+}
+
+function dateLabel(cfg, date = new Date()) {
+  return date.toLocaleDateString('en-GB', { timeZone: cfg.timezone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// Find #leadership-reports, creating it next to #leadership (same category,
+// synced permissions) the first time.
+export async function ensureReportsChannel(guild, cfg = leadershipConfig()) {
+  await guild.channels.fetch();
+  const existing = findTextChannel(guild, cfg.reportsChannelName);
+  if (existing) return existing;
+  const anchor = findTextChannel(guild, cfg.leadershipChannelName);
+  if (!anchor?.parent) {
+    throw new Error(`#${cfg.reportsChannelName} doesn't exist and #${cfg.leadershipChannelName} (with a category) wasn't found to create it next to.`);
+  }
+  const channel = await guild.channels.create({
+    name: cfg.reportsChannelName,
+    type: ChannelType.GuildText,
+    parent: anchor.parent.id,
+    topic: 'Automatic weekly reports for leaders (posted by the bot).',
+    reason: 'Leaders-only channel for bot reports',
+  });
+  await channel.lockPermissions().catch(err => logger.warn('lockPermissions failed:', err.message));
+  logger.info(`Created #${channel.name} in ${anchor.parent.name}`);
+  return channel;
+}
+
+async function readSitterText(guild, cfg) {
+  const channel = findTextChannel(guild, cfg.sitterChannelName);
+  if (!channel) return null;
+  const texts = [];
+  let before;
+  for (let page = 0; page < 5; page++) {
+    const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    if (batch.size === 0) break;
+    for (const msg of batch.values()) {
+      texts.push(msg.content ?? '');
+      for (const embed of msg.embeds ?? []) {
+        texts.push(embed.description ?? '');
+        for (const f of embed.fields ?? []) texts.push(`${f.name}: ${f.value}`);
+      }
+    }
+    before = batch.last().id;
+    if (batch.size < 100) break;
+  }
+  return texts.join('\n');
+}
+
+export async function buildLeadersReportText(guild, cfg = leadershipConfig(), now = new Date()) {
+  if (!cfg.allianceTag) throw new Error('ALLIANCE_TAG is not set.');
+  const members = [...(await guild.members.fetch()).values()].map(plainMember);
+  const players = currentAlliancePlayers(cfg.allianceTag);
+  if (players.length === 0) throw new Error(`No ${cfg.allianceTag} players in the map data. Has the map been fetched?`);
+
+  const comparison = compareDiscordToGame({
+    members, players, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames,
+  });
+
+  const sitterText = await readSitterText(guild, cfg);
+  const nameById = new Map(members.map(m => {
+    const match = matchMemberToPlayer(m, players);
+    return [m.id, match.status === 'matched' ? match.player.player : m.displayName];
+  }));
+  const noSitter = sitterText == null ? [] : playersWithoutSitter(players, parseSitterOwners(sitterText, nameById));
+
+  const base = snapshotDaysAgo(7, now);
+  const growth = base ? growthSince(players, base.players) : null;
+
+  const lastFetch = Number.parseInt(getConfig('last_fetch_at') ?? '0', 10);
+  return formatLeadersReport({
+    allianceTag: cfg.allianceTag,
+    dateLabel: dateLabel(cfg, now),
+    comparison,
+    noSitter,
+    sitterChannelFound: sitterText != null,
+    growth,
+    growthBaseDay: base?.day,
+    mapAgeHours: lastFetch ? (unixNow() - lastFetch) / 3600 : null,
+  });
+}
+
+async function send(channel, text) {
+  for (const chunk of chunkMessage(text)) {
+    await channel.send({ content: chunk, allowedMentions: NO_PINGS });
+  }
+}
+
+export async function runLeadersReport(client, cfg = leadershipConfig()) {
+  const guild = getPrimaryGuild(client);
+  if (!guild) throw new Error('Bot is not in a server.');
+  const channel = await ensureReportsChannel(guild, cfg);
+  const text = await buildLeadersReportText(guild, cfg);
+  await send(channel, text);
+  return channel;
+}
+
+// Case-, emoji- and symbol-insensitive ("🏠 PERSONAL ROOMS" matches "Personal rooms").
+const looseName = s => String(s).toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
+
+function findCategory(guild, name) {
+  return guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && looseName(c.name) === looseName(name)) ?? null;
+}
+
+export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
+  const guild = getPrimaryGuild(client);
+  if (!guild) throw new Error('Bot is not in a server.');
+  if (!cfg.roomsCategoryName) throw new Error('ROOMS_CATEGORY_NAME is not set.');
+  await guild.channels.fetch();
+  const category = findCategory(guild, cfg.roomsCategoryName);
+  if (!category) throw new Error(`Category "${cfg.roomsCategoryName}" not found.`);
+
+  const fetched = await guild.members.fetch();
+  const members = [...fetched.values()].map(plainMember);
+  const rooms = () => guild.channels.cache
+    .filter(c => c.parentId === category.id && c.type === ChannelType.GuildText)
+    .map(c => ({
+      id: c.id,
+      name: c.name,
+      position: c.rawPosition,
+      memberOverwriteIds: [...c.permissionOverwrites.cache.values()]
+        .filter(o => o.type === OverwriteType.Member && o.allow.has(PermissionFlagsBits.ViewChannel))
+        .map(o => o.id),
+    }));
+
+  let plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
+
+  const created = [];
+  if (cfg.roomsAutoCreate) {
+    const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+    for (const m of plan.missing.slice(0, cfg.roomsAutoCreateMax)) {
+      const match = matchMemberToPlayer(m, players);
+      const name = roomNameFor(match.status === 'matched' ? match.player.player : m.displayName);
+      const overwrites = [...category.permissionOverwrites.cache.values()].map(o => ({
+        id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield,
+      }));
+      overwrites.push({
+        id: m.id,
+        type: OverwriteType.Member,
+        allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory],
+      });
+      const ch = await guild.channels.create({
+        name, type: ChannelType.GuildText, parent: category.id, permissionOverwrites: overwrites,
+        reason: `Personal room for ${m.displayName}`,
+      });
+      await ch.send({
+        content: `👋 Welcome <@${m.id}>! This is your personal room. Only you and the leaders can see it.\nPost your sitters here, and ask the leaders anything.`,
+        allowedMentions: { users: [m.id] },
+      }).catch(err => logger.warn('Welcome post failed:', err.message));
+      created.push({ memberId: m.id, channelId: ch.id });
+    }
+  }
+
+  let sorted = false;
+  plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
+  if (plan.needsSort) {
+    const base = Math.min(...plan.sorted.map(c => c.position));
+    await guild.channels.setPositions(plan.sorted.map((c, i) => ({ channel: c.id, position: base + i })));
+    sorted = true;
+  }
+
+  const channel = await ensureReportsChannel(guild, cfg);
+  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, autoCreate: cfg.roomsAutoCreate }));
+  return { created, sorted, plan };
+}
+
+export function startLeadershipJobs(client, cfg = leadershipConfig()) {
+  const opts = { timezone: cfg.timezone };
+  cron.schedule(cfg.reportCron, () => {
+    runLeadersReport(client, cfg).catch(err => logger.error('Leaders report failed:', err));
+  }, opts);
+  if (cfg.roomsCategoryName) {
+    cron.schedule(cfg.roomsCron, () => {
+      runRoomsUpkeep(client, cfg).catch(err => logger.error('Rooms upkeep failed:', err));
+    }, opts);
+  }
+  logger.info(`Leadership jobs scheduled (report "${cfg.reportCron}", rooms "${cfg.roomsCategoryName ? cfg.roomsCron : 'off'}", ${cfg.timezone})`);
+}

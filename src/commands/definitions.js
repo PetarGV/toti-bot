@@ -35,9 +35,23 @@ const reportCommand = new SlashCommandBuilder()
       .setDescription('Lifetime resource contribution per server member, including zero-pushers')
   );
 
+const leadersCommand = new SlashCommandBuilder()
+  .setName('leaders')
+  .setDescription('Leadership reports (admin only)')
+  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  .addSubcommand(s =>
+    s.setName('report')
+      .setDescription("Post the weekly leaders' report now (Discord vs game, sitters, growth)")
+  )
+  .addSubcommand(s =>
+    s.setName('rooms')
+      .setDescription('Run personal-room upkeep now (missing/ownerless rooms, alphabetical order)')
+  );
+
 export const commandDefinitions = [
   // ── Admin ───────────────────────────────────────────────────────────────
   setupCommand,
+  leadersCommand,
   reportCommand,
 
   new SlashCommandBuilder()

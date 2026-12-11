@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.js';
 import { unixNow } from '../utils/time.js';
 import { inc, set } from '../utils/metrics.js';
 import { getPrimaryGuild, getNotificationsChannel } from '../utils/guild.js';
+import { recordAllianceSnapshot } from '../leadership/history.js';
 
 // Travian map.sql has changed over time. Older exports had 11 values, while
 // current exports include extra fields after population and may use "" strings.
@@ -234,6 +235,12 @@ export async function fetchMap() {
 
   setConfig('last_fetch_at', unixNow());
   setConfig('last_fetch_count', rows.length);
+
+  try {
+    recordAllianceSnapshot();
+  } catch (err) {
+    logger.warn('Alliance population snapshot failed:', err.message);
+  }
 
   inc('mapFetches');
   set('lastMapFetchAt', Date.now());

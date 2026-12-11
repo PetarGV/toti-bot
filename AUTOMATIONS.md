@@ -11,6 +11,8 @@ All scheduled / background jobs the bot runs. Each is started from [src/index.js
 | Call expiry      | Every 5 min           | Mark `open` calls past deadline as `expired`    |
 | Timer tick       | Every 10 sec          | Fire user reminder timers + drain auto-deletes  |
 | Backup           | Daily 03:00           | Snapshot the SQLite DB to `data/backups/`       |
+| Leaders' report  | Sun 18:00 `REPORT_TZ` | Discord vs game, sitters, growth → `#leadership-reports` ([docs](docs/LEADERSHIP.md)) |
+| Rooms upkeep     | Sat 18:00 `REPORT_TZ` | Sort personal rooms, flag missing/ownerless rooms |
 | Startup catch-up | Once at boot          | Run map fetch / member sync if data is stale    |
 
 ---
