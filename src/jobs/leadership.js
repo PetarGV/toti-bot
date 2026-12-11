@@ -151,6 +151,7 @@ export function roomChannels(guild, category) {
       id: c.id,
       name: c.name,
       position: c.rawPosition,
+      viewable: guild.members.me ? c.permissionsFor(guild.members.me)?.has(PermissionFlagsBits.ViewChannel) ?? false : true,
       memberOverwriteIds: [...c.permissionOverwrites.cache.values()]
         .filter(o => o.type === OverwriteType.Member && o.allow.has(PermissionFlagsBits.ViewChannel))
         .map(o => o.id),
@@ -159,6 +160,10 @@ export function roomChannels(guild, category) {
 
 export async function sortRooms(guild, category) {
   const channels = roomChannels(guild, category);
+  // Positions of rooms the bot can't see aren't reliable; moving only the
+  // visible ones scrambles the category.
+  const hidden = channels.filter(c => c.viewable === false);
+  if (hidden.length) return { sorted: false, sortError: `the bot can't see ${hidden.length} room(s), so it didn't re-sort` };
   const sortedList = [...channels].sort((a, b) => a.name.localeCompare(b.name));
   const current = [...channels].sort((a, b) => a.position - b.position);
   if (!sortedList.some((ch, i) => ch.id !== current[i].id)) return { sorted: false, sortError: null };
@@ -227,20 +232,25 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const fetched = await fetchAllMembers(guild);
   const members = [...fetched.values()].map(plainMember);
   const rooms = () => roomChannels(guild, category);
+  const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+  const roomNamesFor = m => {
+    const match = matchMemberToPlayer(m, players);
+    return [match.status === 'matched' ? roomNameFor(match.player.player) : null, roomNameFor(m.displayName), roomNameFor(String(m.displayName).split(/[|/]/)[0])];
+  };
+  const planArgs = { members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, roomNamesFor };
 
-  let plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
+  let plan = planRoomUpkeep({ channels: rooms(), ...planArgs });
 
   const created = [];
-  if (cfg.roomsAutoCreate) {
-    const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+  if (cfg.roomsAutoCreate && plan.hidden.length === 0) {
     for (const m of plan.missing.slice(0, cfg.roomsAutoCreateMax)) {
       const ch = await createPersonalRoom(guild, category, m, players, { sort: false });
       created.push({ memberId: m.id, channelId: ch.id });
     }
   }
 
-  plan = planRoomUpkeep({ channels: rooms(), members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames });
-  const { sorted, sortError } = await sortRooms(guild, category);
+  plan = planRoomUpkeep({ channels: rooms(), ...planArgs });
+  const { sorted, sortError } = plan.hidden.length ? { sorted: false, sortError: null } : await sortRooms(guild, category);
 
   const channel = await ensureReportsChannel(guild, cfg);
   await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate }));
