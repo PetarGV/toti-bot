@@ -2,16 +2,24 @@
 // the rooms category; its owner is the member who has their own permission
 // overwrite on it and isn't a leader.
 
-// channels: [{ id, name, position, memberOverwriteIds: string[] }]
+import { normalizeNameForMatch } from '../utils/memberMapMonitor.js';
+
+// channels: [{ id, name, position, memberOverwriteIds: string[], viewable? }]
 // members:  [{ id, displayName, roleNames, bot? }]
-export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNames = [] }) {
+// roomNamesFor: member -> names their room could have (guards against
+// duplicates when an owner can't be read from the overwrites).
+// A channel with viewable === false is hidden from the bot: Discord doesn't
+// give it the room's member overwrites, so its owner is unknown.
+export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNames = [], roomNamesFor = m => [m.displayName] }) {
   const leaderSet = new Set(leaderRoleNames);
   const byId = new Map(members.map(m => [m.id, m]));
   const isLeader = m => m.roleNames.some(r => leaderSet.has(r));
 
+  const hidden = channels.filter(ch => ch.viewable === false);
   const ownerless = [];
   const ownedBy = new Map();
   for (const ch of channels) {
+    if (ch.viewable === false) continue;
     const owners = ch.memberOverwriteIds
       .map(id => byId.get(id))
       .filter(m => m && !m.bot && !isLeader(m));
@@ -19,15 +27,17 @@ export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNa
     for (const o of owners) ownedBy.set(o.id, ch);
   }
 
+  const roomKeys = new Set(channels.map(ch => normalizeNameForMatch(ch.name)));
+  const hasNamedRoom = m => roomNamesFor(m).some(n => n && roomKeys.has(normalizeNameForMatch(n)));
   const missing = members
-    .filter(m => !m.bot && m.roleNames.includes(memberRoleName) && !isLeader(m) && !ownedBy.has(m.id))
+    .filter(m => !m.bot && m.roleNames.includes(memberRoleName) && !isLeader(m) && !ownedBy.has(m.id) && !hasNamedRoom(m))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const sorted = [...channels].sort((a, b) => a.name.localeCompare(b.name));
   const current = [...channels].sort((a, b) => a.position - b.position);
   const needsSort = sorted.some((ch, i) => ch.id !== current[i].id);
 
-  return { ownerless, missing, sorted, needsSort };
+  return { ownerless, missing, sorted, needsSort, hidden };
 }
 
 // Discord-safe channel name from a game or display name.
@@ -44,6 +54,11 @@ export function roomNameFor(name) {
 
 export function formatRoomsReport({ dateLabel, plan, created = [], sorted = false, sortError = null, autoCreate }) {
   const lines = [`# 🏠 Personal rooms upkeep — ${dateLabel}`];
+  if (plan.hidden?.length) {
+    lines.push(`## ⚠️ The bot can't see ${plan.hidden.length} room(s)`);
+    lines.push('Discord hides a room\'s members from the bot until it has View Channel there, so no rooms were created or re-sorted, to avoid duplicates. Give the TotiBot role View Channel + Manage Channels in these rooms (or sync them with the category), then run `/leaders rooms` again:');
+    lines.push(plan.hidden.map(ch => `<#${ch.id}>`).join(' '));
+  }
   if (sorted) lines.push('🔤 Rooms re-sorted alphabetically.');
   if (sortError) lines.push(`⚠️ Couldn't re-sort rooms alphabetically: ${sortError}`);
   if (created.length) {
@@ -57,6 +72,7 @@ export function formatRoomsReport({ dateLabel, plan, created = [], sorted = fals
     lines.push(...stillMissing.slice(0, 40).map(m => `• <@${m.id}> (${m.displayName})`));
     if (!autoCreate) lines.push('_Automatic room creation is off. Create these by hand, or turn on ROOMS_AUTO_CREATE._');
   }
+  if (plan.hidden?.length) return lines.join('\n');
   lines.push(`## 👻 Rooms with no owner on the server (${plan.ownerless.length})`);
   lines.push('_The member left Discord or lost their access. Nothing is deleted; check and clean up by hand._');
   if (plan.ownerless.length === 0) lines.push('• none ✅');
