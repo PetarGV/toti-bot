@@ -1,0 +1,125 @@
+// Def call helper: on each Travco def call, work out which alliance members
+// can land in time and ping only them; record calls and answers.
+import { logger } from '../utils/logger.js';
+import { prepare } from '../db/client.js';
+import { normalizeNameForMatch, normalizePlayersForMatch, memberDisplayName } from '../utils/memberMapMonitor.js';
+import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
+import { leadershipConfig } from '../leadership/config.js';
+import { looseName } from '../pushrooms/handler.js';
+import { parseFooter } from '../activity/parse.js';
+import { computeReach, formatDuration } from './reach.js';
+import { parseDefCallEmbed, parseDefSentUpdate } from './parse.js';
+import { getCall, saveCall, findRecentCall, recordResponse } from './store.js';
+
+export function defHelperConfig(env = process.env) {
+  return {
+    enabled: !/^(0|false|no|off)$/i.test(env.DEF_HELPER ?? ''),
+    ping: !/^(0|false|no|off)$/i.test(env.DEF_HELPER_PING ?? ''),
+    maxPings: Number.parseInt(env.DEF_HELPER_MAX_PINGS ?? '25', 10) || 25,
+    serverSpeed: Number.parseFloat(env.TRAVIAN_SPEED ?? '1') || 1,
+    timezone: (env.TRAVIAN_TZ ?? 'UTC').trim(),
+  };
+}
+
+export function allianceVillages(tag) {
+  return prepare(`SELECT uid, player, tid, x, y, village FROM x_world
+                  WHERE uid IS NOT NULL AND uid != 0 AND LOWER(alliance) = LOWER(?)`).all(tag);
+}
+
+function ownerAt(x, y) {
+  return prepare('SELECT uid, player FROM x_world WHERE x = ? AND y = ? LIMIT 1').get(x, y) ?? null;
+}
+
+// uid -> [discord ids] from the member cache.
+export function discordIdsByUid(members, players, linksById = new Map()) {
+  const normalized = normalizePlayersForMatch(players);
+  const out = new Map();
+  for (const m of members) {
+    if (m.bot) continue;
+    const p = matchMemberToAlliancePlayer(m, normalized, linksById.get(m.id) ?? []);
+    if (!p) continue;
+    const list = out.get(p.uid) ?? [];
+    list.push(m.id);
+    out.set(p.uid, list);
+  }
+  return out;
+}
+
+const fmtCoords = v => `(${v.x}|${v.y})`;
+
+export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings }) {
+  const who = r => {
+    const ids = idsByUid.get(r.uid) ?? [];
+    return ping && ids.length ? ids.map(id => `<@${id}>`).join(' ') : `**${r.player}**`;
+  };
+  const line = (r, sec, unit) => `${who(r)} ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec)}`;
+  const head = [`🛡️ **Def call ${fmtCoords(call.village)} ${call.village.name || ''}**${call.defender ? ` · ${call.defender}` : ''}${call.needed ? ` · needs ${call.needed.toLocaleString('en-US')}` : ''}`];
+  const pinged = new Set();
+
+  if (call.impactAt == null) {
+    head.push(`Couldn't read the landing time${call.impactText ? ` ("${call.impactText}")` : ''}, so nobody is pinged. Closest members:`);
+    head.push(...reach.slice(0, 15).map(r => `• **${r.player}** ${r.distance.toFixed(1)} fields · inf ${formatDuration(r.infSec)} · cav ${formatDuration(r.cavSec)}`));
+  } else {
+    head.push(`Lands <t:${call.impactAt}:T> (<t:${call.impactAt}:R>).`);
+    const inf = reach.filter(r => r.landsInf);
+    const cavOnly = reach.filter(r => !r.landsInf && r.landsCav);
+    const budget = { left: maxPings };
+    const take = (rows, sec, unit) => rows.map(r => {
+      if (budget.left > 0 && (idsByUid.get(r.uid) ?? []).length) { pinged.add(r.uid); budget.left--; return `• ${line(r, sec(r), unit)}`; }
+      return `• **${r.player}** ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec(r))}${(idsByUid.get(r.uid) ?? []).length ? '' : ' (not on Discord)'}`;
+    });
+    head.push(`**Infantry can land (${inf.length})**`);
+    head.push(...(inf.length ? take(inf, r => r.infSec, 'inf') : ['• nobody']));
+    head.push(`**Only cavalry can land (${cavOnly.length})**`);
+    head.push(...(cavOnly.length ? take(cavOnly, r => r.cavSec, 'cav') : ['• nobody']));
+    if (!inf.length && !cavOnly.length) head.push('Nobody in the alliance can land this in time.');
+  }
+  head.push('-# ETA = closest village, main def unit speed, no Tournament Square or artefacts (real times are a bit faster).');
+  return { text: head.join('\n'), pinged };
+}
+
+export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh = defHelperConfig()) {
+  if (!dh.enabled || !message?.guild || (!message.author?.bot && !message.webhookId)) return;
+  if (!message.channel?.name || looseName(message.channel.name) !== looseName(cfg.defFeedChannelName)) return;
+
+  for (const embed of message.embeds ?? []) {
+    const update = parseDefSentUpdate(embed);
+    if (update) {
+      const footer = parseFooter(embed?.footer?.text);
+      if (footer?.name && footer.amount && update.village.x != null) {
+        const call = findRecentCall(update.village.x, update.village.y);
+        recordResponse({ messageId: message.id, callId: call?.message_id, name: footer.name, nameKey: normalizeNameForMatch(footer.name), amount: footer.amount, total: update.total });
+      }
+      continue;
+    }
+    const parsed = parseDefCallEmbed(embed, { tz: dh.timezone });
+    if (!parsed) {
+      if (embed?.title) logger.info(`Def feed embed not recognised: ${JSON.stringify({ title: embed.title, fields: (embed.fields ?? []).map(f => [f.name, f.value]), footer: embed.footer?.text })}`);
+      continue;
+    }
+    if (getCall(message.id)) continue; // already handled (edit / re-delivery)
+    logger.info(`Def call ${fmtCoords(parsed.village)} impact "${parsed.impactText}" -> ${parsed.impactAt}`);
+
+    const villages = allianceVillages(cfg.allianceTag);
+    const owner = ownerAt(parsed.village.x, parsed.village.y);
+    const reach = computeReach({ target: parsed.village, villages, impactAt: parsed.impactAt, serverSpeed: dh.serverSpeed, excludeUids: owner ? [owner.uid] : [] });
+    const players = [...new Map(villages.map(v => [v.uid, { uid: v.uid, player: v.player }])).values()];
+    const members = [...message.guild.members.cache.values()].map(m => ({
+      id: m.id, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean),
+    }));
+    const links = new Map();
+    for (const row of prepare('SELECT discord_id, ign FROM user_ign_links').all()) links.set(row.discord_id, [...(links.get(row.discord_id) ?? []), row.ign]);
+    const idsByUid = discordIdsByUid(members, players, links);
+
+    const call = { ...parsed, messageId: message.id, channelId: message.channelId, defenderUid: owner?.uid, defender: owner?.player };
+    const { text, pinged } = formatDefCallReply({ call, reach, idsByUid, ping: dh.ping, maxPings: dh.maxPings });
+    saveCall(call, reach, pinged);
+    const users = [...pinged].flatMap(uid => idsByUid.get(uid) ?? []);
+    const chunks = chunkMessage(text);
+    for (let i = 0; i < chunks.length; i++) {
+      const payload = { content: chunks[i], allowedMentions: { users } };
+      if (i === 0) await message.reply(payload).catch(() => message.channel.send(payload));
+      else await message.channel.send(payload);
+    }
+  }
+}

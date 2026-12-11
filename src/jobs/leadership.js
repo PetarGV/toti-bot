@@ -12,7 +12,7 @@ import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo } from '../leadership/history.js';
 import {
   compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
-  formatLeadersReport, chunkMessage, memberDisplayName,
+  formatLeadersReport, chunkMessage, memberDisplayName, waitingForRole,
 } from '../leadership/report.js';
 import { planRoomUpkeep, roomNameFor, formatRoomsReport } from '../leadership/rooms.js';
 import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
@@ -117,6 +117,11 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
     growth,
     growthBaseDay: base?.day,
     mapAgeHours: lastFetch ? (unixNow() - lastFetch) / 3600 : null,
+    todo: {
+      reserveChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.reserveChannelName))?.id ?? null,
+      sitterChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.sitterChannelName))?.id ?? null,
+      waiting: waitingForRole(members, cfg.memberRoleName, cfg.leaderRoleNames),
+    },
   });
 }
 

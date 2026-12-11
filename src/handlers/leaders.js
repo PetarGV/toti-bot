@@ -1,5 +1,6 @@
 import { runLeadersReport, runRoomsUpkeep } from '../jobs/leadership.js';
 import { runActivityReport } from '../jobs/activity.js';
+import { callStats } from '../defhelper/store.js';
 import { logger } from '../utils/logger.js';
 
 export async function handleLeadersCommand(interaction) {
@@ -15,6 +16,13 @@ export async function handleLeadersCommand(interaction) {
       return interaction.editReply({
         content: `✅ Rooms checked: ${created.length} created, ${plan.missing.length} without a room, ${plan.ownerless.length} ownerless${sorted ? ', re-sorted' : ''}. Details in the reports channel.`,
       });
+    }
+    if (sub === 'defcalls') {
+      const days = interaction.options.getInteger('days') ?? 7;
+      const rows = callStats(Math.floor(Date.now() / 1000) - days * 86400);
+      if (!rows.length) return interaction.editReply({ content: `No def calls recorded in the last ${days} days.` });
+      const lines = rows.slice(0, 25).map(r => `• <t:${r.created_at}:d> (${r.x}|${r.y}) ${r.village ?? ''} · could land ${r.could} · pinged ${r.pinged} · answered ${r.answered}${r.needed ? ` · ${Number(r.sent_total).toLocaleString('en-US')}/${Number(r.needed).toLocaleString('en-US')}` : ''}`);
+      return interaction.editReply({ content: `🛡️ **Def calls, last ${days} days (${rows.length})**\n${lines.join('\n')}`.slice(0, 1990) });
     }
     if (sub === 'activity') {
       const { channel, scorecard } = await runActivityReport(interaction.client);
