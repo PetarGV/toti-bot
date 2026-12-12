@@ -73,10 +73,11 @@ export function sitterNetwork(player, { resolve, stallDays = 3, now = Math.floor
 }
 
 // Nearest other alliance players (closest village pair) with their def ETA.
-export function nearestAllies(uid, allianceTag, limit = 3) {
+// from: measure from this point (e.g. the capital) instead of every own village.
+export function nearestAllies(uid, allianceTag, limit = 3, from = null) {
   if (!allianceTag) return [];
   const rows = prepare(`SELECT uid, player, tid, x, y FROM x_world WHERE LOWER(alliance) = LOWER(?) AND uid > 1`).all(allianceTag);
-  const mine = rows.filter(r => r.uid === uid);
+  const mine = from ? [from] : rows.filter(r => r.uid === uid);
   if (!mine.length) {
     mine.push(...prepare('SELECT uid, player, tid, x, y FROM x_world WHERE uid = ?').all(uid));
     if (!mine.length) return [];

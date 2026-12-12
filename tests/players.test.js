@@ -4,7 +4,7 @@ import { setupTestDb } from './helpers/testDb.js';
 import { exec, prepare } from '../src/db/client.js';
 import { parseCheckin } from '../src/players/checkin.js';
 import { saveCheckin, addNote } from '../src/players/store.js';
-import { findPlayer, collectCard, formatCard, sparkline, playerNames } from '../src/players/card.js';
+import { findPlayer, collectCard, formatCard, playerNames } from '../src/players/card.js';
 import { ensureHistoryTable } from '../src/leadership/history.js';
 
 test('parseCheckin reads the activity & sitter template', () => {
@@ -22,11 +22,6 @@ In Travco: yes`);
   });
   assert.equal(parseCheckin('hey guys sent 2k'), null);
   assert.deepEqual(parseCheckin('Still playing: yes\nSitters: A, B\nIn Travco: no').fields.sitter2, 'B');
-});
-
-test('sparkline', () => {
-  assert.equal(sparkline([1, 2, 3, 4, 5, 6, 7, 8]), '▁▂▃▄▅▆▇█');
-  assert.equal(sparkline([5]), '');
 });
 
 test('player card pulls map, history, check-in and notes', async () => {

@@ -13,13 +13,6 @@ import { mapDistance } from '../defhelper/reach.js';
 import { villageLog, allianceStint, chatActivity, rankTrend, badgesFor, playerFields, BADGES } from './tracking.js';
 import { sitterNetwork, nearestAllies, fmtDuration } from './insights.js';
 
-const SPARK = '▁▂▃▄▅▆▇█';
-export function sparkline(values) {
-  if (values.length < 2) return '';
-  const min = Math.min(...values); const max = Math.max(...values);
-  return values.map(v => SPARK[max === min ? 3 : Math.round(((v - min) / (max - min)) * 7)]).join('');
-}
-
 export function playerNames(prefix = '', limit = 25) {
   const n = normalizeNameForMatch(prefix);
   const rows = prepare(`SELECT player, MAX(alliance) AS alliance, SUM(population) AS pop FROM x_world
@@ -55,7 +48,6 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
   const pop = Number(player.population);
   const g7 = at(7) ? pop - at(7).population : null;
   const g30 = at(30) ? pop - at(30).population : null;
-  const last30 = history.filter(h => h.day >= dayAgo(30)).map(h => h.population);
 
   let rank = null;
   if (allianceTag && String(player.alliance ?? '').toLowerCase() === allianceTag.toLowerCase()) {
@@ -79,6 +71,8 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
   const fields = playerFields(player.uid);
   const capital = fields?.capital_x != null ? { x: fields.capital_x, y: fields.capital_y } : null;
   const home = capital ?? villages[0] ?? null;
+  const villageAt = (pt) => villages.find(v => v.x === pt.x && v.y === pt.y) ?? null;
+  const hammers = (fields?.hammers ?? []).map(h => ({ ...h, village: villageAt(h) }));
   const dated = villages.filter(v => v.log?.day).map(v => v.log.day).sort();
   const isOurs = allianceTag && String(player.alliance ?? '').toLowerCase() === allianceTag.toLowerCase();
   const resolve = (name) => (normalizeNameForMatch(name).length >= 3 ? findPlayer(name, allianceTag) : null);
@@ -87,10 +81,11 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
   return {
     player, villages, newVillages30: dated.filter(d => d >= dayAgo(30)).length, lastNewVillage: dated[dated.length - 1] ?? null,
     stint: allianceStint(player.uid), chat: chatActivity(memberIds, now), trend: rankTrend(player.uid),
-    capital, croppers: fields?.croppers ?? null, coreDistance: core && home ? mapDistance(home, core) : null, core,
-    neighbours: isOurs ? nearestAllies(player.uid, allianceTag, 3) : [],
+    capital, capitalVillage: capital ? villageAt(capital) : null, hammers, home, homeIsCapital: !!capital,
+    croppers: fields?.croppers ?? null, coreDistance: core && home ? mapDistance(home, core) : null, core,
+    neighbours: isOurs && home ? nearestAllies(player.uid, allianceTag, 3, { x: home.x, y: home.y }) : [],
     sitters: isOurs ? sitterNetwork(player, { resolve, stallDays, now }) : null,
-    badges: { week: badges[0]?.week ?? null, latest: badges.filter(b => b.week === badges[0]?.week), counts: badges.reduce((m, b) => ({ ...m, [b.badge]: (m[b.badge] ?? 0) + 1 }), {}) }, g7, g30, spark: sparkline(last30), streak: noGrowthStreak(history), historyDays: history.length, rank, weeks,
+    badges: { week: badges[0]?.week ?? null, latest: badges.filter(b => b.week === badges[0]?.week), counts: badges.reduce((m, b) => ({ ...m, [b.badge]: (m[b.badge] ?? 0) + 1 }), {}) }, g7, g30, streak: noGrowthStreak(history), historyDays: history.length, rank, weeks,
     push7, pushAll, def7, defAll, reach, answered,
     checkins: checkinsFor(player.uid, player.player, 3), notes: notesFor(player.uid, player.player, 5),
   };
@@ -106,19 +101,21 @@ export function formatCard(c, discord = null) {
   L.push(`## 👤 ${p.player}${p.alliance ? ` [${p.alliance}]` : ''} · ${getTribe(p.tid).name}`);
   L.push(`**Game:** ${fmt(p.population)} pop · ${c.villages.length} village${c.villages.length === 1 ? '' : 's'}${c.rank ? ` · #${c.rank.pos}/${c.rank.of} in alliance` : ''}`);
   L.push(`Growth: 7d ${signed(c.g7)} · 30d ${signed(c.g30)}${c.streak >= 1 ? ` · ⏸ ${c.streak}d no growth` : ''}`);
-  if (c.spark) L.push(`30 days: \`${c.spark}\``);
-  else L.push(`-# History builds from daily map snapshots (${c.historyDays} so far).`);
   const short = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const how = v => (!v.log || v.log.how === 'before' ? '' : v.log.how === 'conquered' ? ` ⚔️ ${short(v.log.day)}${v.log.from_player ? ` from ${v.log.from_player}` : ''}` : ` 🏠 ${short(v.log.day)}`);
-  const isCap = v => c.capital && v.x === c.capital.x && v.y === c.capital.y;
-  L.push(`**Villages:** ${c.villages.slice(0, 8).map(v => `${isCap(v) ? '👑' : ''}(${v.x}|${v.y}) ${v.population}${how(v)}`).join(' · ')}${c.villages.length > 8 ? ' …' : ''}`);
+  const vil = (pt, v) => `(${pt.x}|${pt.y})${v ? ` ${fmt(v.population)} pop${how(v)}` : ' (not theirs on the map)'}`;
+  const keyV = [];
+  keyV.push(c.capital ? `👑 Capital ${vil(c.capital, c.capitalVillage)}` : '👑 Capital not set');
+  for (const h of c.hammers) keyV.push(`⚔️ Hammer ${vil(h, h.village)}`);
+  if (!c.hammers.length) keyV.push('⚔️ Hammer not set');
+  L.push(`**Villages:** ${keyV.join(' · ')}`);
+  if (!c.capital || !c.hammers.length) L.push('-# Set with `/player set`, or the player adds "Capital: x|y" and "Hammer: x|y" to their check-in.');
   L.push(`Expansion: ${c.newVillages30} new village(s) in 30 days${c.lastNewVillage ? ` · last on ${short(c.lastNewVillage)}` : ''}${c.villages.some(v => v.log?.how === 'before') ? ' (older villages predate tracking)' : ''}`);
-  const loc = [];
-  if (c.capital) loc.push(`capital (${c.capital.x}|${c.capital.y})`);
-  if (c.croppers) loc.push(`croppers: ${c.croppers}`);
-  if (c.coreDistance != null) loc.push(`${c.coreDistance.toFixed(1)} fields from core (${c.core.x}|${c.core.y})`);
-  if (loc.length) L.push(`**Location:** ${loc.join(' · ')}`);
-  if (c.neighbours.length) L.push(`**Nearest ${p.alliance}:** ${c.neighbours.map(n => `${n.player} ${n.distance.toFixed(1)} (def ~${fmtDuration(n.infHours)})`).join(' · ')}`);
+  if (c.croppers) L.push(`**Croppers:** ${c.croppers}`);
+  const fromWhat = c.home ? (c.homeIsCapital ? `capital (${c.home.x}|${c.home.y})` : `biggest village (${c.home.x}|${c.home.y}), capital not set`) : null;
+  if (c.coreDistance != null) L.push(`**Distance to core** (${c.core.x}|${c.core.y}): ${c.coreDistance.toFixed(1)} fields from their ${fromWhat}`);
+  if (c.neighbours.length) L.push(`**Nearest ${p.alliance} to their ${c.homeIsCapital ? 'capital' : 'biggest village'}:** ${c.neighbours.map(n => `${n.player} ${n.distance.toFixed(1)} fields, def in ~${fmtDuration(n.infHours)}`).join(' · ')}`);
+  if (c.neighbours.length) L.push('-# Def time = how long that player\'s slowest def unit walks from their closest village.');
   if (c.stint) {
     const st = c.stint;
     L.push(st.known ? `**In ${st.tag || 'no alliance'} since** ${short(st.since)}${st.from ? ` (came from ${st.from})` : ''}` : `**In ${st.tag || 'no alliance'}** since before tracking started (${short(st.since)})`);

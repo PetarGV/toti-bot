@@ -8,7 +8,7 @@ import { saveCheckin, ensurePlayerTables } from '../src/players/store.js';
 import { findPlayer, collectCard, formatCard } from '../src/players/card.js';
 import {
   ensureTrackingTables, recordMapChanges, villageLog, allianceStint, countMessage, chatActivity,
-  saveWeeklyRanks, rankTrend, pickBadges, saveBadges, setPlayerFields, playerFields, parseCoords, claimStallAlert,
+  saveWeeklyRanks, rankTrend, pickBadges, saveBadges, setPlayerFields, playerFields, parseCoords, parseCoordList, claimStallAlert,
 } from '../src/players/tracking.js';
 import { sitterNetwork, nearestAllies, splitNames, formatWeeklySummary } from '../src/players/insights.js';
 import { findNewStalls, formatStallAlert } from '../src/jobs/playerTracking.js';
@@ -100,9 +100,15 @@ test('card shows villages, location, neighbours, sitters, badges; stall alert on
   assert.deepEqual(net.sitters.map(s => [s.name, s.inactive]), [['Twix', ['no growth 4d']]]);
   assert.equal(net.sitsFor[0].name, 'Far');
   const text = formatCard(card);
-  assert.match(text, /👑\(40\|20\)/);
-  assert.match(text, /3\.0 fields from core/);
-  assert.match(text, /Nearest AXE:\*\* Twix 4\.0/);
+  assert.match(text, /👑 Capital \(40\|20\) 600 pop/);
+  assert.match(text, /⚔️ Hammer not set/);
+  assert.match(text, /Distance to core\*\* \(43\|20\): 3\.0 fields from their capital/);
+  assert.match(text, /Nearest AXE to their capital:\*\* Twix 4\.0 fields, def in ~\d+m/);
+  assert.doesNotMatch(text, /30 days:/);
+  setPlayerFields(7, 'Jester', { hammers: parseCoordList('(44|20), 80|80') }, 'u');
+  const t2 = formatCard(collectCard(p, { allianceTag: 'AXE', now, core: { x: 43, y: 20 } }));
+  assert.match(t2, /⚔️ Hammer \(44\|20\) \(not theirs on the map\)/);
+  assert.equal(playerFields(7).capital_x, 40);
   assert.match(text, /Sitters:\*\* Twix ⚠️ \(no growth 4d\)/);
   assert.match(text, /Fastest grower ×1/);
   assert.match(text, /since before tracking/);

@@ -10,10 +10,12 @@ const FIELDS = [
   ['onlineHours', /online\s*(hours|time)|when.*online|active\s*hours/i],
   ['languages', /nationality|language|country/i],
   ['inTravco', /travco/i],
+  ['capital', /capital/i],
+  ['hammers', /hammer|off(ensive)?\s*vill/i],
 ];
 export const CHECKIN_LABELS = {
   stillPlaying: 'Still playing', hoursPerDay: 'Hours/day', sitter1: 'Sitter 1', sitter2: 'Sitter 2',
-  sitsFor: 'Sits for', onlineHours: 'Online hours', languages: 'Languages', inTravco: 'In Travco',
+  sitsFor: 'Sits for', onlineHours: 'Online hours', languages: 'Languages', inTravco: 'In Travco', capital: 'Capital', hammers: 'Hammer',
 };
 
 // Returns { fields } when at least 3 template fields are found, else null.
