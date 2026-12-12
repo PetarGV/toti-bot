@@ -23,6 +23,8 @@ export function ensureTrackingTables() {
   exec(`CREATE TABLE IF NOT EXISTS player_fields (
     uid INTEGER PRIMARY KEY, player TEXT, capital_x INTEGER, capital_y INTEGER, croppers TEXT,
     updated_by TEXT, updated_at INTEGER DEFAULT (unixepoch()))`);
+  const cols = prepare('PRAGMA table_info(player_fields)').all().map(c => c.name);
+  if (!cols.includes('hammers')) exec('ALTER TABLE player_fields ADD COLUMN hammers TEXT');
   exec(`CREATE TABLE IF NOT EXISTS stall_alerts (uid INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (uid, day))`);
 }
 
@@ -166,18 +168,34 @@ export function badgesFor(uid) {
   return prepare('SELECT week, badge, amount FROM player_badges WHERE uid = ? ORDER BY week DESC').all(uid);
 }
 
-export function setPlayerFields(uid, player, { capital, croppers }, updatedBy) {
+// Each value: undefined = keep, null = clear. hammers: [{ x, y }]
+export function setPlayerFields(uid, player, { capital, croppers, hammers }, updatedBy) {
   ensureTrackingTables();
   const cur = prepare('SELECT * FROM player_fields WHERE uid = ?').get(uid) ?? {};
   const cap = capital === undefined ? (cur.capital_x != null ? { x: cur.capital_x, y: cur.capital_y } : null) : capital;
-  prepare(`INSERT OR REPLACE INTO player_fields (uid, player, capital_x, capital_y, croppers, updated_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, unixepoch())`)
-    .run(uid, player, cap?.x ?? null, cap?.y ?? null, croppers === undefined ? (cur.croppers ?? null) : croppers, updatedBy ?? null);
+  const ham = hammers === undefined ? (cur.hammers ?? null) : (hammers?.length ? JSON.stringify(hammers) : null);
+  prepare(`INSERT OR REPLACE INTO player_fields (uid, player, capital_x, capital_y, croppers, hammers, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())`)
+    .run(uid, player, cap?.x ?? null, cap?.y ?? null, croppers === undefined ? (cur.croppers ?? null) : croppers, ham, updatedBy ?? null);
 }
 
 export function playerFields(uid) {
   ensureTrackingTables();
-  return prepare('SELECT * FROM player_fields WHERE uid = ?').get(uid) ?? null;
+  const row = prepare('SELECT * FROM player_fields WHERE uid = ?').get(uid);
+  if (!row) return null;
+  let hammers = [];
+  try { hammers = JSON.parse(row.hammers || '[]'); } catch {}
+  return { ...row, hammers };
+}
+
+// Every "x|y" in a text.
+export function parseCoordList(text) {
+  const out = [];
+  for (const m of String(text ?? '').matchAll(/\(?\s*(-?\d{1,3})\s*\|\s*(-?\d{1,3})\s*\)?/g)) {
+    const x = Number(m[1]); const y = Number(m[2]);
+    if (Math.abs(x) <= 200 && Math.abs(y) <= 200 && !out.some(c => c.x === x && c.y === y)) out.push({ x, y });
+  }
+  return out;
 }
 
 // "12|-34", "(12|-34)", "12 -34", "12,-34"

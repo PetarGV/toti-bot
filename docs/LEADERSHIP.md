@@ -102,14 +102,14 @@ Compares the previous map with the new one and posts in the reports channel: all
 
 ## Player cards (`/player`, leaders)
 
-`/player view name:<player> [post]` (autocomplete) or tag the bot with a player name (`@TotiBot Jester`, leaders only) shows a card: tribe, villages, population, 7/30-day growth with a 30-day sparkline, no-growth streak, rank in the alliance, last 4 weekly scorecard statuses, push and def totals, def calls answered vs. reachable, Discord account / role / room, latest check-in, leader notes. `/player note name:<player> text:<note>` adds a note.
+`/player view name:<player> [post]` (autocomplete) or tag the bot with a player name (`@TotiBot Jester`, leaders only) shows a card: tribe, village count, population, 7/30-day growth, no-growth streak, rank in the alliance, last 4 weekly scorecard statuses, push and def totals, def calls answered vs. reachable, Discord account / role / room, latest check-in, leader notes. `/player note name:<player> text:<note>` adds a note.
 
 Check-ins: a message in a personal room with at least 3 template lines (Still playing, Hours per day, Sitter 1/2, You sit for, Online hours, Nationality/languages, In Travco) is saved for that player (📋 reaction), with a link back to the message and its screenshot count. Edits re-save it; older check-ins are kept.
 
 The card also shows (all filled automatically unless noted):
 
-- **Villages** with the date each was settled (🏠) or conquered (⚔️, and from whom), from comparing each day's map with the day before. Villages that existed before tracking started have no date. Expansion: new villages in the last 30 days.
-- **Location**: capital (👑) and croppers, set by a leader with `/player set name:<player> capital:35|10 croppers:"15c (40|22)"` (map.sql has no field types); distance from the capital (or the biggest village) to the alliance core (`ALLIANCE_CORE`, default 43|20); the 3 nearest alliance players and how long their slowest def unit takes.
+- **Key villages** only: capital (👑) and hammer village(s) (⚔️), with population and the date each was settled or conquered (from comparing each day's map with the day before). Set by a leader with `/player set name:<player> capital:35|10 hammers:"36|12, 40|8" croppers:"15c (40|22)"`, or by the player adding `Capital: x|y` and `Hammer: x|y` lines to their check-in. map.sql has no capital flag or field types, and Travco needs a login, so the bot can't read them itself. Expansion: new villages in the last 30 days.
+- **Distance to core** (`ALLIANCE_CORE`, default 43|20) from the capital, or from the biggest village while no capital is set. **Nearest alliance players** to that same village, with how long their slowest def unit takes to walk there from their closest village.
 - **Alliance**: in the alliance since (date) and where they came from, from daily map history.
 - **Weekly rank**: population and contribution (push + def) rank, ▲/▼ against the week before. Saved with the Sunday scorecard.
 - **Badges**: 🌾 top pusher, 🛡️ top defender, 🚀 fastest grower, awarded each Sunday.

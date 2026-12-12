@@ -12,7 +12,7 @@ import { looseName } from '../pushrooms/handler.js';
 import { parseCheckin } from './checkin.js';
 import { saveCheckin, addNote } from './store.js';
 import { findPlayer, collectCard, formatCard, playerNames } from './card.js';
-import { setPlayerFields, parseCoords, rankTrend, pickBadges } from './tracking.js';
+import { setPlayerFields, parseCoords, parseCoordList, rankTrend, pickBadges } from './tracking.js';
 import { formatWeeklySummary } from './insights.js';
 
 const NO_PINGS = { parse: [] };
@@ -72,14 +72,20 @@ export async function handlePlayerCommand(interaction) {
     if (!player) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
     const capRaw = interaction.options.getString('capital');
     const cropRaw = interaction.options.getString('croppers');
-    if (capRaw == null && cropRaw == null) return interaction.reply({ ephemeral: true, content: 'Give `capital` and/or `croppers`.' });
+    const hamRaw = interaction.options.getString('hammers');
+    if (capRaw == null && cropRaw == null && hamRaw == null) return interaction.reply({ ephemeral: true, content: 'Give `capital`, `hammers` and/or `croppers`.' });
+    let hammers;
+    if (hamRaw != null) {
+      hammers = /^\s*(-|none|clear)\s*$/i.test(hamRaw) ? null : parseCoordList(hamRaw);
+      if (hammers && !hammers.length) return interaction.reply({ ephemeral: true, content: `Couldn't read coordinates from "${hamRaw}". Use x|y, e.g. 36|12 (several: 36|12, 40|8).` });
+    }
     let capital;
     if (capRaw != null) {
       capital = /^\s*(-|none|clear)\s*$/i.test(capRaw) ? null : parseCoords(capRaw);
       if (capital === null && !/^\s*(-|none|clear)\s*$/i.test(capRaw)) return interaction.reply({ ephemeral: true, content: `Couldn't read coordinates from "${capRaw}". Use x|y, e.g. 35|10.` });
     }
     const croppers = cropRaw == null ? undefined : (/^\s*(-|clear)\s*$/i.test(cropRaw) ? null : cropRaw.slice(0, 100));
-    setPlayerFields(player.uid, player.player, { capital, croppers }, interaction.user.id);
+    setPlayerFields(player.uid, player.player, { capital, croppers, hammers }, interaction.user.id);
     return interaction.reply({ ephemeral: true, content: `✅ Saved on **${player.player}**.`, allowedMentions: NO_PINGS });
   }
   if (sub === 'summary') {
@@ -129,6 +135,11 @@ export async function handleCheckinMessage(message, cfg = leadershipConfig()) {
     fields: parsed.fields, attachments: { count: message.attachments?.size ?? 0, url: message.url },
     createdAt: message.createdTimestamp ? Math.floor(message.createdTimestamp / 1000) : null,
   });
+  if (player?.uid != null) {
+    const cap = parsed.fields.capital ? parseCoordList(parsed.fields.capital)[0] : undefined;
+    const ham = parsed.fields.hammers ? parseCoordList(parsed.fields.hammers) : [];
+    if (cap || ham.length) setPlayerFields(player.uid, player.player, { capital: cap, hammers: ham.length ? ham : undefined }, message.author.id);
+  }
   await message.react('📋').catch(() => {});
   logger.info(`Check-in saved for ${name}`);
   return true;
