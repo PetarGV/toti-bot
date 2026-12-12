@@ -28,6 +28,8 @@ import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { startActivityJob } from './jobs/activity.js';
 import { registerMapWatch } from './jobs/mapWatch.js';
+import { registerPlayerTracking } from './jobs/playerTracking.js';
+import { countMessage } from './players/tracking.js';
 import { ingestFeedMessage } from './activity/ingest.js';
 import { handleDefFeedMessage } from './defhelper/handler.js';
 import { handleCheckinMessage, handlePlayerMention } from './players/handler.js';
@@ -76,6 +78,7 @@ client.once('clientReady', async () => {
     startLeadershipJobs(client);
     startActivityJob(client);
     registerMapWatch(client);
+    registerPlayerTracking(client);
     // Cache every member so role changes arrive with the "before" state, which
     // the newcomer-room trigger needs to see that the AXE role is new.
     const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
@@ -183,6 +186,9 @@ function ingestActivity(message) {
 
 client.on(Events.MessageCreate, async (message) => {
   ingestActivity(message);
+  if (isEnabled('leadership') && message.guild && !message.author?.bot) {
+    try { countMessage(message.author.id, Math.floor(message.createdTimestamp / 1000)); } catch (err) { logger.error('Message count failed:', err); }
+  }
   if (isEnabled('leadership')) handlePlayerMention(message).catch(err => logger.error('Player card mention failed:', err));
   if (isEnabled('pushrooms')) {
     handlePushMessage(message).catch(err => logger.error('Push room message failed:', err));

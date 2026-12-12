@@ -12,6 +12,8 @@ import { looseName } from '../pushrooms/handler.js';
 import { parseCheckin } from './checkin.js';
 import { saveCheckin, addNote } from './store.js';
 import { findPlayer, collectCard, formatCard, playerNames } from './card.js';
+import { setPlayerFields, parseCoords, rankTrend, pickBadges } from './tracking.js';
+import { formatWeeklySummary } from './insights.js';
 
 const NO_PINGS = { parse: [] };
 
@@ -21,7 +23,7 @@ function links() {
   return map;
 }
 
-const plain = m => ({ id: m.id, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean), roleNames: [...m.roles.cache.values()].map(r => r.name) });
+const plain = m => ({ id: m.id, joinedAt: m.joinedTimestamp ?? null, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean), roleNames: [...m.roles.cache.values()].map(r => r.name) });
 
 function roomsCategory(guild, cfg) {
   return cfg.roomsCategoryName ? guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && looseName(c.name) === looseName(cfg.roomsCategoryName)) : null;
@@ -49,8 +51,9 @@ export function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
       [...c.permissionOverwrites.cache.values()].some(o => o.type === OverwriteType.Member && ids.has(o.id)) || normalizeNameForMatch(c.name) === want));
     roomId = room?.id ?? null;
   }
-  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag });
-  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId });
+  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays });
+  const joined = matched.map(m => m.joinedAt).filter(Boolean);
+  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null });
 }
 
 export async function handlePlayerCommand(interaction) {
@@ -63,6 +66,26 @@ export async function handlePlayerCommand(interaction) {
     const text = interaction.options.getString('text').slice(0, 500);
     addNote({ uid: player.uid, player: player.player, authorId: interaction.user.id, authorName: interaction.member ? memberDisplayName(interaction.member) : interaction.user.username, text });
     return interaction.reply({ ephemeral: true, content: `📝 Note saved on **${player.player}**.`, allowedMentions: NO_PINGS });
+  }
+  if (sub === 'set') {
+    const player = findPlayer(name, cfg.allianceTag);
+    if (!player) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
+    const capRaw = interaction.options.getString('capital');
+    const cropRaw = interaction.options.getString('croppers');
+    if (capRaw == null && cropRaw == null) return interaction.reply({ ephemeral: true, content: 'Give `capital` and/or `croppers`.' });
+    let capital;
+    if (capRaw != null) {
+      capital = /^\s*(-|none|clear)\s*$/i.test(capRaw) ? null : parseCoords(capRaw);
+      if (capital === null && !/^\s*(-|none|clear)\s*$/i.test(capRaw)) return interaction.reply({ ephemeral: true, content: `Couldn't read coordinates from "${capRaw}". Use x|y, e.g. 35|10.` });
+    }
+    const croppers = cropRaw == null ? undefined : (/^\s*(-|clear)\s*$/i.test(cropRaw) ? null : cropRaw.slice(0, 100));
+    setPlayerFields(player.uid, player.player, { capital, croppers }, interaction.user.id);
+    return interaction.reply({ ephemeral: true, content: `✅ Saved on **${player.player}**.`, allowedMentions: NO_PINGS });
+  }
+  if (sub === 'summary') {
+    await interaction.deferReply({ ephemeral: true });
+    const text = await buildWeeklySummary(interaction.guild, name, cfg);
+    return interaction.editReply({ content: text ?? `No ${cfg.allianceTag} player found for "${name}".`, allowedMentions: NO_PINGS });
   }
   const text = buildPlayerCard(interaction.guild, name, cfg);
   if (!text) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
@@ -109,4 +132,37 @@ export async function handleCheckinMessage(message, cfg = leadershipConfig()) {
   await message.react('📋').catch(() => {});
   logger.info(`Check-in saved for ${name}`);
   return true;
+}
+
+// Weekly summary text for one player, from a fresh scorecard (preview) or a
+// given one (the Sunday run).
+export async function buildWeeklySummary(guild, name, cfg = leadershipConfig(), given = null) {
+  const player = findPlayer(name, cfg.allianceTag);
+  if (!player) return null;
+  let scorecard = given?.scorecard; let badges = given?.badges;
+  if (!scorecard) {
+    const { buildActivityReport } = await import('../jobs/activity.js');
+    ({ scorecard } = await buildActivityReport(guild, cfg));
+    badges = pickBadges(scorecard.rows);
+  }
+  const row = scorecard.rows.find(r => r.uid === player.uid);
+  if (!row) return null;
+  const dateLabel = new Date().toLocaleDateString('en-GB', { timeZone: cfg.timezone, weekday: 'short', day: 'numeric', month: 'short' });
+  return formatWeeklySummary({ row, of: scorecard.rows.length, badges, trend: rankTrend(player.uid), dateLabel, allianceTag: cfg.allianceTag });
+}
+
+// Sunday: post the summary in each room listed in PLAYER_SUMMARY_ROOMS.
+export async function postWeeklySummaries(guild, cfg, scorecard, badges) {
+  const cat = roomsCategory(guild, cfg);
+  if (!cat) return 0;
+  let posted = 0;
+  for (const roomName of cfg.summaryRooms) {
+    const room = guild.channels.cache.find(c => c.parentId === cat.id && looseName(c.name) === looseName(roomName));
+    if (!room) { logger.warn(`Weekly summary: room "${roomName}" not found`); continue; }
+    const text = await buildWeeklySummary(guild, room.name, cfg, { scorecard, badges });
+    if (!text) { logger.warn(`Weekly summary: no ${cfg.allianceTag} player for room "${room.name}"`); continue; }
+    await room.send({ content: text, allowedMentions: NO_PINGS });
+    posted++;
+  }
+  return posted;
 }

@@ -106,6 +106,20 @@ Compares the previous map with the new one and posts in the reports channel: all
 
 Check-ins: a message in a personal room with at least 3 template lines (Still playing, Hours per day, Sitter 1/2, You sit for, Online hours, Nationality/languages, In Travco) is saved for that player (📋 reaction), with a link back to the message and its screenshot count. Edits re-save it; older check-ins are kept.
 
+The card also shows (all filled automatically unless noted):
+
+- **Villages** with the date each was settled (🏠) or conquered (⚔️, and from whom), from comparing each day's map with the day before. Villages that existed before tracking started have no date. Expansion: new villages in the last 30 days.
+- **Location**: capital (👑) and croppers, set by a leader with `/player set name:<player> capital:35|10 croppers:"15c (40|22)"` (map.sql has no field types); distance from the capital (or the biggest village) to the alliance core (`ALLIANCE_CORE`, default 43|20); the 3 nearest alliance players and how long their slowest def unit takes.
+- **Alliance**: in the alliance since (date) and where they came from, from daily map history.
+- **Weekly rank**: population and contribution (push + def) rank, ▲/▼ against the week before. Saved with the Sunday scorecard.
+- **Badges**: 🌾 top pusher, 🛡️ top defender, 🚀 fastest grower, awarded each Sunday.
+- **Discord**: join date, and chat activity (messages in 7 / 30 days, last message). Counted from the day this was deployed.
+- **Sitters**: who sits them and who they sit for, from check-ins (theirs and others'). ⚠️ marks a sitter with 3+ days of no growth or 7+ days silent on Discord.
+
+**No-growth alert**: after each daily map fetch, alliance players who reach `ACTIVITY_STALL_DAYS` (3) days without growth are posted in `#leadership-reports`, once per stall, with who they sit for.
+
+**Weekly summary**: every Sunday after the scorecard, the rooms listed in `PLAYER_SUMMARY_ROOMS` (default `1clown1wannabe`) get that player's week: growth, ranks, push/def, status, badges. `/player summary name:<player>` previews it privately for anyone.
+
 ## Bot permissions
 
 View Channels, Send Messages, Embed Links, Read Message History, Manage
