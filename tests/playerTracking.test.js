@@ -131,3 +131,35 @@ test('card shows villages, location, neighbours, sitters, badges; stall alert on
   assert.match(summary, /You earned: 🚀 \*\*Fastest grower\*\*/);
   assert.match(summary, /\+100 \(\+20\.0%\)/);
 });
+
+test('card links the room named after the player and finds members by username', async () => {
+  await fresh();
+  const { buildPlayerCard } = await import('../src/players/handler.js');
+  const { OverwriteType, Collection } = await import('discord.js');
+  exec('CREATE TABLE IF NOT EXISTS user_ign_links (discord_id TEXT, ign TEXT)');
+  exec('DELETE FROM user_ign_links');
+  prepare('INSERT INTO user_ign_links (discord_id, ign, source) VALUES (?, ?, ?)').run('petar', '1Clown1Wannabe', 'admin');
+  setMap('x_world', [
+    { x: 35, y: 10, uid: 11, player: '1Clown1Wannabe', alliance: 'AXE' },
+    { x: 30, y: 10, uid: 2, player: 'GGbomb', alliance: 'AXE' },
+    { x: 31, y: 10, uid: 3, player: 'SejeBN', alliance: 'AXE' },
+  ]);
+  const role = name => ({ name });
+  const member = (id, displayName, username, roles) => ({ id, displayName, joinedTimestamp: 1, user: { username, bot: false }, roles: { cache: new Collection(roles.map(r => [r, role(r)])) } });
+  const members = new Collection([
+    ['petar', member('petar', 'FT Syntrax', 'ftsyntrax', ['Leader', 'AXE'])],
+    ['bente', member('bente', 'Bente', 'sejebn', ['Leader', 'AXE'])],
+    ['gg', member('gg', 'GGbomb', 'ggbomb', ['AXE'])],
+  ]);
+  const cat = { id: 'cat', name: 'Personal rooms', type: 4 };
+  const room = (id, name, ow) => ({ id, name, parentId: 'cat', permissionOverwrites: { cache: new Map(ow.map(o => [o, { id: o, type: OverwriteType.Member }])) } });
+  const channels = new Collection([['cat', cat], ['r-gg', room('r-gg', 'ggbomb', ['gg', 'petar'])], ['r-me', room('r-me', '1clown1wannabe', [])], ['r-b', room('r-b', 'sejebn', ['bente'])]]);
+  const guild = { id: 'g-card', members: { cache: new Collection(), fetch: async () => { guild.members.cache = members; return members; } }, channels: { cache: channels } };
+  const cfg = { ...leadershipConfig({ ALLIANCE_TAG: 'AXE', ROOMS_CATEGORY_NAME: 'Personal rooms', LEADER_ROLE_NAMES: 'Founder,Leader' }) };
+  const petar = await buildPlayerCard(guild, '1Clown1Wannabe', cfg);
+  assert.match(petar, /\*\*FT Syntrax\*\*/);
+  assert.match(petar, /<#r-me>/);
+  const bente = await buildPlayerCard(guild, 'SejeBN', cfg);
+  assert.match(bente, /\*\*Bente\*\*/);
+  assert.match(bente, /<#r-b>/);
+});

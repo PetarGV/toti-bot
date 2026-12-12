@@ -2,6 +2,7 @@
 // in personal rooms.
 import { ChannelType, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
+import { fetchAllMembers } from '../utils/members.js';
 import { prepare } from '../db/client.js';
 import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers } from '../leadership/history.js';
@@ -35,20 +36,29 @@ export function isLeader(member, cfg = leadershipConfig()) {
   return member.roles?.cache?.some(r => cfg.leaderRoleNames.includes(r.name)) ?? false;
 }
 
-export function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
+export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
   const player = findPlayer(name, cfg.allianceTag);
   if (!player) return null;
-  const members = [...guild.members.cache.values()].map(plain).filter(m => !m.bot);
-  const normalized = normalizePlayersForMatch([{ uid: player.uid, player: player.player }]);
+  let cache = guild.members.cache;
+  try { cache = await fetchAllMembers(guild); } catch (err) { logger.warn(`Player card: member fetch failed, using cache: ${err.message}`); }
+  const members = [...cache.values()].map(plain).filter(m => !m.bot);
+  // Match against every alliance player, so a nickname that mentions someone
+  // else ("GGbomb, sitter of X") goes to the right person.
+  const pool = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+  if (!pool.some(p => p.uid === player.uid)) pool.push({ uid: player.uid, player: player.player });
+  const normalized = normalizePlayersForMatch(pool);
   const lk = links();
   const matched = members.filter(m => matchMemberToAlliancePlayer(m, normalized, lk.get(m.id) ?? [])?.uid === player.uid);
   const cat = roomsCategory(guild, cfg);
   let roomId = null;
   if (cat) {
-    const ids = new Set(matched.map(m => m.id));
+    const rooms = [...guild.channels.cache.values()].filter(c => c.parentId === cat.id);
     const want = normalizeNameForMatch(roomNameFor(player.player));
-    const room = guild.channels.cache.find(c => c.parentId === cat.id && (
-      [...c.permissionOverwrites.cache.values()].some(o => o.type === OverwriteType.Member && ids.has(o.id)) || normalizeNameForMatch(c.name) === want));
+    // Room named after the player first; else a room where a matched
+    // non-leader member has their own permission entry.
+    const owners = new Set(matched.filter(m => !m.roleNames.some(r => cfg.leaderRoleNames.includes(r))).map(m => m.id));
+    const room = rooms.find(c => normalizeNameForMatch(c.name) === want)
+      ?? rooms.find(c => [...c.permissionOverwrites.cache.values()].some(o => o.type === OverwriteType.Member && owners.has(o.id)));
     roomId = room?.id ?? null;
   }
   const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays });
@@ -93,11 +103,12 @@ export async function handlePlayerCommand(interaction) {
     const text = await buildWeeklySummary(interaction.guild, name, cfg);
     return interaction.editReply({ content: text ?? `No ${cfg.allianceTag} player found for "${name}".`, allowedMentions: NO_PINGS });
   }
-  const text = buildPlayerCard(interaction.guild, name, cfg);
-  if (!text) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
+  await interaction.deferReply({ ephemeral: !(interaction.options.getBoolean('post') ?? false) });
+  const text = await buildPlayerCard(interaction.guild, name, cfg);
+  if (!text) return interaction.editReply({ content: `No player found for "${name}".` });
   const pub = interaction.options.getBoolean('post') ?? false;
   const [first, ...rest] = chunkMessage(text);
-  await interaction.reply({ ephemeral: !pub, content: first, allowedMentions: NO_PINGS });
+  await interaction.editReply({ content: first, allowedMentions: NO_PINGS });
   for (const chunk of rest) await interaction.followUp({ ephemeral: !pub, content: chunk, allowedMentions: NO_PINGS });
 }
 
@@ -114,7 +125,7 @@ export async function handlePlayerMention(message, cfg = leadershipConfig()) {
   if (!isLeader(message.member, cfg)) return false;
   const name = message.content.replace(/<@!?\d+>/g, '').replace(/^\s*(player|info|card)\b/i, '').trim();
   if (!name) return false;
-  const text = buildPlayerCard(message.guild, name, cfg);
+  const text = await buildPlayerCard(message.guild, name, cfg);
   await message.reply({ content: text ?? `No player found for "${name}".`, allowedMentions: NO_PINGS });
   return true;
 }
