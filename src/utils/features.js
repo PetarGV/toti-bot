@@ -43,6 +43,7 @@ export const COMMAND_FEATURES = {
   leaders: 'leadership',
   pushes: 'pushrooms',
   farms: 'map',
+  player: 'leadership',
 };
 
 // /setup <panel> subcommand name -> feature it belongs to.

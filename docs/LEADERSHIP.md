@@ -100,6 +100,12 @@ Compares the previous map with the new one and posts in the reports channel: all
 
 `/farms x y [radius] [max_pop] [days]`: villages of players whose population hasn't grown for `days` (default 3) daily snapshots, nearest first, alliance and `FRIENDLY_TAGS` excluded. Needs days+1 daily snapshots.
 
+## Player cards (`/player`, leaders)
+
+`/player view name:<player> [post]` (autocomplete) or tag the bot with a player name (`@TotiBot Jester`, leaders only) shows a card: tribe, villages, population, 7/30-day growth with a 30-day sparkline, no-growth streak, rank in the alliance, last 4 weekly scorecard statuses, push and def totals, def calls answered vs. reachable, Discord account / role / room, latest check-in, leader notes. `/player note name:<player> text:<note>` adds a note.
+
+Check-ins: a message in a personal room with at least 3 template lines (Still playing, Hours per day, Sitter 1/2, You sit for, Online hours, Nationality/languages, In Travco) is saved for that player (📋 reaction), with a link back to the message and its screenshot count. Edits re-save it; older check-ins are kept.
+
 ## Bot permissions
 
 View Channels, Send Messages, Embed Links, Read Message History, Manage
