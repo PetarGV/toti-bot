@@ -57,6 +57,23 @@ const leadersCommand = new SlashCommandBuilder()
       .addIntegerOption(o => o.setName('days').setDescription('Look back this many days (default 7)').setMinValue(1).setMaxValue(60))
   );
 
+const playerCommand = new SlashCommandBuilder()
+  .setName('player')
+  .setDescription('Player cards: growth, activity, contribution, check-ins, notes (leaders)')
+  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  .addSubcommand(s => s.setName('view').setDescription("Show a player's card")
+    .addStringOption(o => o.setName('name').setDescription('Player name').setRequired(true).setAutocomplete(true))
+    .addBooleanOption(o => o.setName('post').setDescription('Post in the channel instead of only to you')))
+  .addSubcommand(s => s.setName('note').setDescription('Add a leader note to a player')
+    .addStringOption(o => o.setName('name').setDescription('Player name').setRequired(true).setAutocomplete(true))
+    .addStringOption(o => o.setName('text').setDescription('The note').setRequired(true).setMaxLength(500)))
+  .addSubcommand(s => s.setName('set').setDescription("Set a player's capital and croppers (shown on the card)")
+    .addStringOption(o => o.setName('name').setDescription('Player name').setRequired(true).setAutocomplete(true))
+    .addStringOption(o => o.setName('capital').setDescription('Capital coordinates, e.g. 35|10 ("none" clears)').setMaxLength(20))
+    .addStringOption(o => o.setName('croppers').setDescription('e.g. "15c (40|22), 9c (38|19)" ("-" clears)').setMaxLength(100)))
+  .addSubcommand(s => s.setName('summary').setDescription("Preview a player's weekly summary (only you see it)")
+    .addStringOption(o => o.setName('name').setDescription('Player name').setRequired(true).setAutocomplete(true)));
+
 const farmsCommand = new SlashCommandBuilder()
   .setName('farms')
   .setDescription('Find inactive farms (no population growth) near a spot')
@@ -83,6 +100,7 @@ export const commandDefinitions = [
   leadersCommand,
   pushesCommand,
   farmsCommand,
+  playerCommand,
   reportCommand,
 
   new SlashCommandBuilder()

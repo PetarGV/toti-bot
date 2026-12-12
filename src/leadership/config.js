@@ -11,6 +11,11 @@ function flag(raw) {
   return ['1', 'true', 'yes', 'on'].includes(String(raw ?? '').trim().toLowerCase());
 }
 
+function parseCore(raw) {
+  const m = String(raw ?? '').match(/(-?\d{1,3})\s*[|,]\s*(-?\d{1,3})/);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
 export function leadershipConfig(env = process.env) {
   return {
     // In-game alliance tag as it appears in map.sql (case-insensitive).
@@ -38,6 +43,10 @@ export function leadershipConfig(env = process.env) {
     stallDays: Number.parseInt(env.ACTIVITY_STALL_DAYS ?? '3', 10) || 3,
     defFeedChannelName: (env.DEF_FEED_CHANNEL_NAME ?? 'def-call').trim(),
     pushFeedChannelName: (env.PUSH_FEED_CHANNEL_NAME ?? 'push-req').trim(),
+    // Alliance core "x|y" for the player cards' distance line.
+    core: parseCore(env.ALLIANCE_CORE),
+    // Personal rooms that get the weekly summary (room names, comma separated).
+    summaryRooms: list(env.PLAYER_SUMMARY_ROOMS, '1clown1wannabe'),
     historyRetainDays: Number.parseInt(env.POP_HISTORY_DAYS ?? '120', 10) || 120,
   };
 }

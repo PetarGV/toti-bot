@@ -13,6 +13,8 @@ import { leaderboard } from '../pushrooms/store.js';
 import { contributionsSince, populationSeries, previousWeekStatus, saveWeeklyStatus } from '../activity/store.js';
 import { buildScorecard, formatActivityReport } from '../activity/scorecard.js';
 import { ensureReportsChannel, plainMember } from './leadership.js';
+import { saveWeeklyRanks, pickBadges, saveBadges } from '../players/tracking.js';
+import { postWeeklySummaries } from '../players/handler.js';
 
 const NO_PINGS = { parse: [] };
 
@@ -107,7 +109,13 @@ export async function runActivityReport(client, cfg = leadershipConfig(), { save
   const channel = await ensureReportsChannel(guild, cfg);
   const { text, scorecard, week } = await buildActivityReport(guild, cfg);
   for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: NO_PINGS });
-  if (save) saveWeeklyStatus(week, scorecard.rows);
+  if (save) {
+    saveWeeklyStatus(week, scorecard.rows);
+    saveWeeklyRanks(week, scorecard.rows);
+    const badges = pickBadges(scorecard.rows);
+    saveBadges(week, badges);
+    await postWeeklySummaries(guild, cfg, scorecard, badges).catch(err => logger.error('Weekly summaries failed:', err));
+  }
   return { channel, scorecard };
 }
 

@@ -3,6 +3,7 @@ import { handleReport } from '../commands/report.js';
 import { handleLeadersCommand } from './leaders.js';
 import { handlePushesCommand } from './pushes.js';
 import { handleFarmsCommand } from './farms.js';
+import { handlePlayerCommand, handlePlayerAutocomplete } from '../players/handler.js';
 import { handleWhoisCommand, handleWhoisButton, handleWhoisModalSubmit } from './whois.js';
 import { handleNearbyCommand, handleNearbyButton, handleNearbyModalSubmit } from './nearby.js';
 import { formatDeadline } from '../utils/time.js';
@@ -163,6 +164,7 @@ export async function routeCommand(interaction) {
       case 'leaders':   return await handleLeadersCommand(interaction);
       case 'pushes':    return await handlePushesCommand(interaction);
       case 'farms':     return await handleFarmsCommand(interaction);
+      case 'player':    return await handlePlayerCommand(interaction);
       case 'report':    return await handleReport(interaction);
       case 'whois':     return await handleWhoisCommand(interaction);
       case 'nearby':    return await handleNearbyCommand(interaction);
@@ -405,6 +407,7 @@ export async function routeAutocomplete(interaction) {
     if (interaction.commandName === 'active-def') {
       return await handleActiveDefArrivalAutocomplete(interaction);
     }
+    if (interaction.commandName === 'player') return await handlePlayerAutocomplete(interaction);
     return await interaction.respond([]);
   } catch (err) {
     logger.warn('Autocomplete error:', err.message);
