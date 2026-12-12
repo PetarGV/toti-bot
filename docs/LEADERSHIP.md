@@ -90,6 +90,8 @@ The bot needs View + Read History on the def and push feed channels. Only contri
 
 ## Def call helper (on by default, `DEF_HELPER=false` turns it off)
 
+Only players whose Discord member has a def role count for defence: `DEF_ROLE_NAMES` (default `DEF,Hybrid`, emoji and case ignored, so `DEF🛡` counts and `DEF Commander` doesn't). OFF players are never pinged or listed, and the player card's nearest-defenders line uses the same rule. If nobody on the server has a def role, everyone counts.
+
 For each new Travco def call in the def feed channel, the bot replies with the alliance members who can land in time, split into infantry and cavalry-only, and pings only them (max `DEF_HELPER_MAX_PINGS`, default 25; `DEF_HELPER_PING=false` lists without pinging). ETA = closest village, tribe's main def unit speed (`TRAVIAN_SPEED`, default 1), no Tournament Square or artefacts. Impact times: Discord timestamps, `YYYY-MM-DD HH:MM:SS` / `DD.MM.YYYY HH:MM:SS` in `TRAVIAN_TZ` (default UTC), `HH:MM:SS`, or `in 2h 30m`. If the time can't be read, the closest members are listed without pings, and the raw embed is logged. Calls, who could reach them, who was pinged, and Travco "troops sent" answers are stored (`def_calls`, `def_call_reach`, `def_call_responses`) for later analytics; `/leaders defcalls` shows a summary.
 
 ## Map watch (after each daily map fetch, `MAP_WATCH=false` turns it off)

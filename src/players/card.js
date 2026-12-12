@@ -36,7 +36,7 @@ export function findPlayer(name, allianceTag = '') {
 }
 
 const DAY = 86400;
-export function collectCard(player, { memberIds = [], allianceTag = '', now = Math.floor(Date.now() / 1000), core = null, stallDays = 3 } = {}) {
+export function collectCard(player, { memberIds = [], allianceTag = '', now = Math.floor(Date.now() / 1000), core = null, stallDays = 3, defenders = null } = {}) {
   ensureHistoryTable(); ensureActivityTables(); ensurePushTables(); ensureDefTables();
   const key = normalizeNameForMatch(player.player);
   const log = villageLog(player.uid);
@@ -81,9 +81,9 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
   return {
     player, villages, newVillages30: dated.filter(d => d >= dayAgo(30)).length, lastNewVillage: dated[dated.length - 1] ?? null,
     stint: allianceStint(player.uid), chat: chatActivity(memberIds, now), trend: rankTrend(player.uid),
-    capital, capitalVillage: capital ? villageAt(capital) : null, hammers, home, homeIsCapital: !!capital,
+    defOnly: !!defenders, capital, capitalVillage: capital ? villageAt(capital) : null, hammers, home, homeIsCapital: !!capital,
     croppers: fields?.croppers ?? null, coreDistance: core && home ? mapDistance(home, core) : null, core,
-    neighbours: isOurs && home ? nearestAllies(player.uid, allianceTag, 3, { x: home.x, y: home.y }) : [],
+    neighbours: isOurs && home ? nearestAllies(player.uid, allianceTag, 3, { x: home.x, y: home.y }, defenders) : [],
     sitters: isOurs ? sitterNetwork(player, { resolve, stallDays, now }) : null,
     badges: { week: badges[0]?.week ?? null, latest: badges.filter(b => b.week === badges[0]?.week), counts: badges.reduce((m, b) => ({ ...m, [b.badge]: (m[b.badge] ?? 0) + 1 }), {}) }, g7, g30, streak: noGrowthStreak(history), historyDays: history.length, rank, weeks,
     push7, pushAll, def7, defAll, reach, answered,
@@ -114,7 +114,7 @@ export function formatCard(c, discord = null) {
   if (c.croppers) L.push(`**Croppers:** ${c.croppers}`);
   const fromWhat = c.home ? (c.homeIsCapital ? `capital (${c.home.x}|${c.home.y})` : `biggest village (${c.home.x}|${c.home.y}), capital not set`) : null;
   if (c.coreDistance != null) L.push(`**Distance to core** (${c.core.x}|${c.core.y}): ${c.coreDistance.toFixed(1)} fields from their ${fromWhat}`);
-  if (c.neighbours.length) L.push(`**Nearest ${p.alliance} to their ${c.homeIsCapital ? 'capital' : 'biggest village'}:** ${c.neighbours.map(n => `${n.player} ${n.distance.toFixed(1)} fields, def in ~${fmtDuration(n.infHours)}`).join(' · ')}`);
+  if (c.neighbours.length) L.push(`**Nearest ${p.alliance}${c.defOnly ? ' defenders (DEF/Hybrid)' : ''} to their ${c.homeIsCapital ? 'capital' : 'biggest village'}:** ${c.neighbours.map(n => `${n.player} ${n.distance.toFixed(1)} fields, def in ~${fmtDuration(n.infHours)}`).join(' · ')}`);
   if (c.neighbours.length) L.push('-# Def time = how long that player\'s slowest def unit walks from their closest village.');
   if (c.stint) {
     const st = c.stint;

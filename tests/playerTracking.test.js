@@ -148,8 +148,8 @@ test('card links the room named after the player and finds members by username',
   const member = (id, displayName, username, roles) => ({ id, displayName, joinedTimestamp: 1, user: { username, bot: false }, roles: { cache: new Collection(roles.map(r => [r, role(r)])) } });
   const members = new Collection([
     ['petar', member('petar', 'FT Syntrax', 'ftsyntrax', ['Leader', 'AXE'])],
-    ['bente', member('bente', 'Bente', 'sejebn', ['Leader', 'AXE'])],
-    ['gg', member('gg', 'GGbomb', 'ggbomb', ['AXE'])],
+    ['bente', member('bente', 'Bente', 'sejebn', ['Leader', 'AXE', 'DEF🛡'])],
+    ['gg', member('gg', 'GGbomb', 'ggbomb', ['AXE', 'OFF', 'DEF Commander'])],
   ]);
   const cat = { id: 'cat', name: 'Personal rooms', type: 4 };
   const room = (id, name, ow) => ({ id, name, parentId: 'cat', permissionOverwrites: { cache: new Map(ow.map(o => [o, { id: o, type: OverwriteType.Member }])) } });
@@ -159,7 +159,21 @@ test('card links the room named after the player and finds members by username',
   const petar = await buildPlayerCard(guild, '1Clown1Wannabe', cfg);
   assert.match(petar, /\*\*FT Syntrax\*\*/);
   assert.match(petar, /<#r-me>/);
+  // GGbomb (OFF) is closer than Bente (DEF) but doesn't count for def
+  assert.match(petar, /Nearest AXE defenders \(DEF\/Hybrid\) to their biggest village:\*\* SejeBN 4\.0 fields/);
+  assert.doesNotMatch(petar, /Nearest[^\n]*GGbomb/);
   const bente = await buildPlayerCard(guild, 'SejeBN', cfg);
   assert.match(bente, /\*\*Bente\*\*/);
   assert.match(bente, /<#r-b>/);
+});
+
+test('defUids keeps DEF and Hybrid players only', async () => {
+  const { defUids, hasDefRole } = await import('../src/defhelper/roles.js');
+  assert.equal(hasDefRole(['DEF🛡']), true);
+  assert.equal(hasDefRole(['hybrid']), true);
+  assert.equal(hasDefRole(['OFF', 'DEF Commander']), false);
+  const players = [{ uid: 1, player: 'Ann' }, { uid: 2, player: 'Pb37' }];
+  const members = [{ id: 'a', displayName: 'Ann', roleNames: ['Hybrid'] }, { id: 'p', displayName: 'pb37', roleNames: ['OFF'] }];
+  assert.deepEqual([...defUids(members, players)], [1]);
+  assert.equal(defUids([{ id: 'p', displayName: 'pb37', roleNames: ['OFF'] }], players), null); // no def roles at all -> keep everyone
 });

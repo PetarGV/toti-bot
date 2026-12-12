@@ -15,6 +15,7 @@ import { saveCheckin, addNote } from './store.js';
 import { findPlayer, collectCard, formatCard, playerNames } from './card.js';
 import { setPlayerFields, parseCoords, parseCoordList, rankTrend, pickBadges } from './tracking.js';
 import { formatWeeklySummary } from './insights.js';
+import { defUids } from '../defhelper/roles.js';
 
 const NO_PINGS = { parse: [] };
 
@@ -61,7 +62,7 @@ export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
       ?? rooms.find(c => [...c.permissionOverwrites.cache.values()].some(o => o.type === OverwriteType.Member && owners.has(o.id)));
     roomId = room?.id ?? null;
   }
-  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays });
+  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays, defenders: defUids(members, pool, lk) });
   const joined = matched.map(m => m.joinedAt).filter(Boolean);
   return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null });
 }
