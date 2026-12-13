@@ -17,7 +17,7 @@ function parseCore(raw) {
 }
 
 export function leadershipConfig(env = process.env) {
-  return {
+  const cfg = {
     // In-game alliance tag as it appears in map.sql (case-insensitive).
     allianceTag: (env.ALLIANCE_TAG ?? '').trim(),
     // Discord role every alliance member has.
@@ -52,4 +52,33 @@ export function leadershipConfig(env = process.env) {
     summaryRooms: list(env.PLAYER_SUMMARY_ROOMS, '1clown1wannabe'),
     historyRetainDays: Number.parseInt(env.POP_HISTORY_DAYS ?? '120', 10) || 120,
   };
+  // Confederation: other alliances that share this Discord (CONFED_TAGS).
+  // Each one has a Discord role named after its tag and its own personal-rooms
+  // series ("<ROOMS_CATEGORY_NAME> <TAG> 1", "... 2"). The main alliance is
+  // always first.
+  const primary = cfg.allianceTag;
+  const extra = list(env.CONFED_TAGS, '')
+    .filter(t => !primary || t.toLowerCase() !== primary.toLowerCase());
+  cfg.confedTags = extra;
+  cfg.allianceTags = [primary, ...extra].filter(Boolean);
+  cfg.units = cfg.allianceTags.map(tag => ({
+    tag,
+    memberRoleName: tag === primary ? cfg.memberRoleName : tag,
+    roomsCategoryName: tag === primary ? cfg.roomsCategoryName : (cfg.roomsCategoryName ? `${cfg.roomsCategoryName} ${tag}` : ''),
+  }));
+  cfg.memberRoleNames = cfg.units.map(u => u.memberRoleName).filter(Boolean);
+  cfg.roomsCategoryNames = cfg.units.map(u => u.roomsCategoryName).filter(Boolean);
+  return cfg;
+}
+
+// The config narrowed to one alliance of the confederation: allianceTag,
+// memberRoleName and roomsCategoryName are that alliance's. Everything that
+// is about the whole confederation (allianceTags, units, ...) stays.
+export function unitConfig(cfg, unit) {
+  return { ...cfg, allianceTag: unit.tag, memberRoleName: unit.memberRoleName, roomsCategoryName: unit.roomsCategoryName, primary: unit.tag === cfg.units[0]?.tag };
+}
+
+// One config per alliance, main alliance first.
+export function unitConfigs(cfg) {
+  return cfg.units.length ? cfg.units.map(u => unitConfig(cfg, u)) : [{ ...cfg, primary: true }];
 }

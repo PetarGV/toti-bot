@@ -35,13 +35,14 @@ const lower = s => String(s ?? '').toLowerCase();
 
 // prev/cur: map rows { x, y, vid, village, uid, player, alliance, population }
 export function diffMaps({ prev, cur, allianceTag, cfg = mapWatchConfig() }) {
-  const tag = lower(allianceTag);
-  const friendly = new Set([tag, ...cfg.friendlyTags]);
+  // allianceTag: one tag or a list (confederation: all count as "ours").
+  const tags = new Set([].concat(allianceTag ?? []).map(lower).filter(Boolean));
+  const friendly = new Set([...tags, ...cfg.friendlyTags]);
   const key = v => `${v.x}|${v.y}`;
   const prevBy = new Map(prev.map(v => [key(v), v]));
   const curBy = new Map(cur.map(v => [key(v), v]));
-  const ours = cur.filter(v => lower(v.alliance) === tag);
-  const oursPrev = prev.filter(v => lower(v.alliance) === tag);
+  const ours = cur.filter(v => tags.has(lower(v.alliance)));
+  const oursPrev = prev.filter(v => tags.has(lower(v.alliance)));
   const prevOurUids = new Set(oursPrev.map(v => v.uid));
   const near = v => {
     let best = null;
@@ -90,7 +91,7 @@ export function formatMapWatch({ allianceTag, diff, dateLabel }) {
   const who = v => `**${v.player}**${v.alliance ? ` [${v.alliance}]` : ''}`;
   const nearTxt = n => `${n.distance.toFixed(1)} from ${n.village.player} ${c(n.village)}`;
   const out = [`# 🗺️ Map watch · ${dateLabel}`];
-  if (lost.length) out.push(`## 🚨 ${allianceTag} villages lost (${lost.length})`, ...lost.map(v => `• ${c(v)} ${v.village} of **${v.player}** ${v.how === 'destroyed' ? 'was destroyed' : `taken by ${who(v.by)}`}`));
+  if (lost.length) out.push(`## 🚨 ${[].concat(allianceTag).join('/')} villages lost (${lost.length})`, ...lost.map(v => `• ${c(v)} ${v.village} of **${v.player}** ${v.how === 'destroyed' ? 'was destroyed' : `taken by ${who(v.by)}`}`));
   if (drops.length) out.push(`## 💥 Sharp population drops (${drops.length})`, ...drops.map(v => `• **${v.player}** ${c(v)} ${v.village}: ${v.before} → ${v.population} (${v.delta})`));
   if (conquered.length) out.push(`## ⚔️ Enemy conquered near us (${conquered.length})`, ...conquered.map(v => `• ${c(v)} now ${who(v)} (was ${v.from.player}) · ${nearTxt(v.near)}`));
   if (settled.length) out.push(`## 🏕️ Enemy settled near us (${settled.length})`, ...settled.map(v => `• ${c(v)} ${who(v)} · ${nearTxt(v.near)}`));

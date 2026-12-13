@@ -3,7 +3,7 @@
 import { prepare } from '../db/client.js';
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
-import { leadershipConfig } from '../leadership/config.js';
+import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, ensureHistoryTable } from '../leadership/history.js';
 import { chunkMessage } from '../leadership/report.js';
 import { noGrowthStreak } from '../activity/scorecard.js';
@@ -43,16 +43,21 @@ export function formatStallAlert(rows, allianceTag, stallDays) {
   return L.join('\n');
 }
 
+// One alert per alliance of the confederation.
 export async function postStallAlerts(client, cfg = leadershipConfig()) {
   pruneMessages();
-  const rows = findNewStalls(cfg);
-  const text = formatStallAlert(rows, cfg.allianceTag, cfg.stallDays);
-  if (!text) return 0;
-  const guild = getPrimaryGuild(client);
-  if (!guild) return 0;
-  const channel = await ensureReportsChannel(guild, cfg);
-  for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: { parse: [] } });
-  return rows.length;
+  let total = 0;
+  for (const unit of unitConfigs(cfg)) {
+    const rows = findNewStalls(unit);
+    const text = formatStallAlert(rows, unit.allianceTag, unit.stallDays);
+    if (!text) continue;
+    const guild = getPrimaryGuild(client);
+    if (!guild) return total;
+    const channel = await ensureReportsChannel(guild, unit);
+    for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: { parse: [] } });
+    total += rows.length;
+  }
+  return total;
 }
 
 export function registerPlayerTracking(client) {

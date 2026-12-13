@@ -8,7 +8,7 @@ import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
 import { fetchAllMembers } from '../utils/members.js';
 import { unixNow } from '../utils/time.js';
-import { leadershipConfig } from '../leadership/config.js';
+import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo } from '../leadership/history.js';
 import {
   compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
@@ -16,7 +16,7 @@ import {
 } from '../leadership/report.js';
 import {
   planRoomUpkeep, roomNameFor, formatRoomsReport,
-  isRoomsCategoryName, pickRoomsCategory, nextRoomsCategoryName, CATEGORY_CHANNEL_LIMIT,
+  isRoomsCategoryName, isAnyRoomsCategoryName, pickRoomsCategory, nextRoomsCategoryName, CATEGORY_CHANNEL_LIMIT,
 } from '../leadership/rooms.js';
 import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
 
@@ -124,8 +124,12 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
     todo: {
       reserveChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.reserveChannelName))?.id ?? null,
       sitterChannelId: guild.channels.cache.find(c => c.type === ChannelType.GuildText && looseName(c.name) === looseName(cfg.sitterChannelName))?.id ?? null,
-      waiting: waitingForRole(members, cfg.memberRoleName, cfg.leaderRoleNames),
+      // Members with none of the confederation's roles; listed once, in the
+      // main alliance's report.
+      roleLabel: cfg.memberRoleNames?.length > 1 ? cfg.memberRoleNames.join(' or ') : cfg.memberRoleName,
+      waiting: waitingForRole(members, cfg.memberRoleNames?.length ? cfg.memberRoleNames : cfg.memberRoleName, cfg.leaderRoleNames),
     },
+    showTodo: cfg.primary !== false,
   });
 }
 
@@ -139,8 +143,15 @@ export async function runLeadersReport(client, cfg = leadershipConfig()) {
   const guild = getPrimaryGuild(client);
   if (!guild) throw new Error('Bot is not in a server.');
   const channel = await ensureReportsChannel(guild, cfg);
-  const text = await buildLeadersReportText(guild, cfg);
-  await send(channel, text);
+  // One report per alliance of the confederation (AXE, then LGN, ...).
+  for (const unit of unitConfigs(cfg)) {
+    if (!unit.primary && currentAlliancePlayers(unit.allianceTag).length === 0) {
+      logger.warn(`Leaders report: no ${unit.allianceTag} players in the map data, skipped`);
+      continue;
+    }
+    const text = await buildLeadersReportText(guild, unit);
+    await send(channel, text);
+  }
   return channel;
 }
 
@@ -222,7 +233,17 @@ export async function createPersonalRoom(guild, category, member, players, { sor
 export function findRoomsCategories(guild, cfg = leadershipConfig()) {
   if (!cfg.roomsCategoryName) return [];
   return [...guild.channels.cache
-    .filter(c => c.type === ChannelType.GuildCategory && isRoomsCategoryName(c.name, cfg.roomsCategoryName))
+    .filter(c => c.type === ChannelType.GuildCategory && isRoomsCategoryName(c.name, cfg.roomsCategoryName, cfg.roomsCategoryNames ?? [cfg.roomsCategoryName]))
+    .values()]
+    .sort((a, b) => a.rawPosition - b.rawPosition);
+}
+
+// Personal-rooms categories of every alliance of the confederation.
+export function findAllRoomsCategories(guild, cfg = leadershipConfig()) {
+  const bases = cfg.roomsCategoryNames?.length ? cfg.roomsCategoryNames : [cfg.roomsCategoryName].filter(Boolean);
+  if (!bases.length) return [];
+  return [...guild.channels.cache
+    .filter(c => c.type === ChannelType.GuildCategory && isAnyRoomsCategoryName(c.name, bases))
     .values()]
     .sort((a, b) => a.rawPosition - b.rawPosition);
 }
@@ -265,23 +286,42 @@ export async function sortAllRooms(guild, categories) {
 export { plainMember };
 
 
+// One upkeep run per alliance of the confederation, each in its own rooms
+// series. An alliance other than the main one without a rooms category is
+// skipped.
 export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const guild = getPrimaryGuild(client);
   if (!guild) throw new Error('Bot is not in a server.');
   if (!cfg.roomsCategoryName) throw new Error('ROOMS_CATEGORY_NAME is not set.');
   await guild.channels.fetch();
-  const categories = findRoomsCategories(guild, cfg);
-  if (!categories.length) throw new Error(`Category "${cfg.roomsCategoryName}" not found.`);
-
   const fetched = await fetchAllMembers(guild);
   const members = [...fetched.values()].map(plainMember);
+  const results = [];
+  for (const unit of unitConfigs(cfg)) {
+    if (!unit.roomsCategoryName) continue;
+    if (!findRoomsCategories(guild, unit).length) {
+      if (unit.primary) throw new Error(`Category "${unit.roomsCategoryName}" not found.`);
+      logger.warn(`Rooms upkeep: no "${unit.roomsCategoryName}" category for ${unit.allianceTag}, skipped`);
+      continue;
+    }
+    results.push(await runUnitRoomsUpkeep(guild, unit, members));
+  }
+  return results[0] ?? { created: [], sorted: false, plan: null };
+}
+
+async function runUnitRoomsUpkeep(guild, cfg, allMembers) {
   const rooms = () => roomChannels(guild, findRoomsCategories(guild, cfg));
+  // Someone who already has a room in another alliance's series (both roles,
+  // or moved over) doesn't get a second one.
+  const mine = new Set(findRoomsCategories(guild, cfg).map(c => c.id));
+  const elsewhere = new Set(roomChannels(guild, findAllRoomsCategories(guild, cfg).filter(c => !mine.has(c.id))).flatMap(r => r.memberOverwriteIds));
+  const members = allMembers;
   const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
   const roomNamesFor = m => {
     const match = matchMemberToPlayer(m, players);
     return [match.status === 'matched' ? roomNameFor(match.player.player) : null, roomNameFor(m.displayName), roomNameFor(String(m.displayName).split(/[|/]/)[0])];
   };
-  const planArgs = { members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, roomNamesFor };
+  const planArgs = { members, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, roomNamesFor, skipIds: elsewhere };
 
   let plan = planRoomUpkeep({ channels: rooms(), ...planArgs });
 
@@ -298,7 +338,7 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const { sorted, sortError } = plan.hidden.length ? { sorted: false, sortError: null } : await sortAllRooms(guild, findRoomsCategories(guild, cfg));
 
   const channel = await ensureReportsChannel(guild, cfg);
-  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate }));
+  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate, allianceTag: (cfg.allianceTags?.length ?? 0) > 1 ? cfg.allianceTag : '' }));
   return { created, sorted, plan };
 }
 

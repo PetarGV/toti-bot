@@ -27,7 +27,9 @@ export function findPlayer(name, allianceTag = '') {
   const rows = prepare(`SELECT uid, player, MAX(alliance) AS alliance, MAX(tid) AS tid, COUNT(*) AS villages, SUM(population) AS population
                         FROM x_world WHERE uid IS NOT NULL AND uid > 1 GROUP BY uid`).all();
   const keyed = rows.map(r => ({ ...r, key: normalizeNameForMatch(r.player) }));
-  const ours = r => (String(r.alliance ?? '').toLowerCase() === allianceTag.toLowerCase() ? 0 : 1);
+  // allianceTag: one tag or a list (confederation); those players come first.
+  const tags = [].concat(allianceTag ?? []).map(t => String(t).toLowerCase());
+  const ours = r => (tags.includes(String(r.alliance ?? '').toLowerCase()) ? 0 : 1);
   for (const test of [r => r.key === n, r => r.key.startsWith(n), r => r.key.includes(n)]) {
     const hits = keyed.filter(test).sort((a, b) => ours(a) - ours(b) || b.population - a.population);
     if (hits.length) return hits[0];
@@ -36,7 +38,7 @@ export function findPlayer(name, allianceTag = '') {
 }
 
 const DAY = 86400;
-export function collectCard(player, { memberIds = [], allianceTag = '', now = Math.floor(Date.now() / 1000), core = null, stallDays = 3, defenders = null } = {}) {
+export function collectCard(player, { memberIds = [], allianceTag = '', confedTags = null, now = Math.floor(Date.now() / 1000), core = null, stallDays = 3, defenders = null } = {}) {
   ensureHistoryTable(); ensureActivityTables(); ensurePushTables(); ensureDefTables();
   const key = normalizeNameForMatch(player.player);
   const log = villageLog(player.uid);
@@ -74,8 +76,11 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
   const villageAt = (pt) => villages.find(v => v.x === pt.x && v.y === pt.y) ?? null;
   const hammers = (fields?.hammers ?? []).map(h => ({ ...h, village: villageAt(h) }));
   const dated = villages.filter(v => v.log?.day).map(v => v.log.day).sort();
-  const isOurs = allianceTag && String(player.alliance ?? '').toLowerCase() === allianceTag.toLowerCase();
-  const resolve = (name) => (normalizeNameForMatch(name).length >= 3 ? findPlayer(name, allianceTag) : null);
+  // confedTags: every alliance of the confederation; neighbours (who can def)
+  // come from all of them.
+  const friends = confedTags?.length ? confedTags : [allianceTag].filter(Boolean);
+  const isOurs = friends.some(t => String(player.alliance ?? '').toLowerCase() === String(t).toLowerCase());
+  const resolve = (name) => (normalizeNameForMatch(name).length >= 3 ? findPlayer(name, friends) : null);
   const badges = badgesFor(player.uid);
 
   return {
@@ -83,7 +88,7 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
     stint: allianceStint(player.uid), chat: chatActivity(memberIds, now), trend: rankTrend(player.uid),
     defOnly: !!defenders, capital, capitalVillage: capital ? villageAt(capital) : null, hammers, home, homeIsCapital: !!capital,
     croppers: fields?.croppers ?? null, coreDistance: core && home ? mapDistance(home, core) : null, core,
-    neighbours: isOurs && home ? nearestAllies(player.uid, allianceTag, 3, { x: home.x, y: home.y }, defenders) : [],
+    neighbours: isOurs && home ? nearestAllies(player.uid, friends, 3, { x: home.x, y: home.y }, defenders) : [],
     sitters: isOurs ? sitterNetwork(player, { resolve, stallDays, now }) : null,
     badges: { week: badges[0]?.week ?? null, latest: badges.filter(b => b.week === badges[0]?.week), counts: badges.reduce((m, b) => ({ ...m, [b.badge]: (m[b.badge] ?? 0) + 1 }), {}) }, g7, g30, streak: noGrowthStreak(history), historyDays: history.length, rank, weeks,
     push7, pushAll, def7, defAll, reach, answered,

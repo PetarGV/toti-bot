@@ -23,9 +23,12 @@ export function defHelperConfig(env = process.env) {
   };
 }
 
+// tag: one alliance tag or a list (confederation: every alliance helps def).
 export function allianceVillages(tag) {
+  const tags = [].concat(tag ?? []).map(t => String(t).toLowerCase()).filter(Boolean);
+  if (!tags.length) return [];
   return prepare(`SELECT uid, player, tid, x, y, village FROM x_world
-                  WHERE uid IS NOT NULL AND uid != 0 AND LOWER(alliance) = LOWER(?)`).all(tag);
+                  WHERE uid IS NOT NULL AND uid != 0 AND LOWER(alliance) IN (${tags.map(() => '?').join(',')})`).all(...tags);
 }
 
 function ownerAt(x, y) {
@@ -103,7 +106,7 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
     if (getCall(message.id)) continue; // already handled (edit / re-delivery)
     logger.info(`Def call ${fmtCoords(parsed.village)} impact "${parsed.impactText}" -> ${parsed.impactAt}`);
 
-    const villages = allianceVillages(cfg.allianceTag);
+    const villages = allianceVillages(cfg.allianceTags?.length ? cfg.allianceTags : cfg.allianceTag);
     const owner = ownerAt(parsed.village.x, parsed.village.y);
     const players = [...new Map(villages.map(v => [v.uid, { uid: v.uid, player: v.player }])).values()];
     let cache = message.guild.members.cache;

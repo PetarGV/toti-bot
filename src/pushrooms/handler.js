@@ -15,6 +15,8 @@ export function pushConfig(env = process.env) {
     feedChannelName: (env.PUSH_FEED_CHANNEL_NAME ?? 'push-req').trim(),
     categoryName: (env.PUSH_ROOMS_CATEGORY_NAME ?? 'Pushes').trim(),
     memberRoleName: (env.MEMBER_ROLE_NAME ?? env.ALLIANCE_TAG ?? '').trim(),
+    // Confederation alliances (CONFED_TAGS) see the push rooms too.
+    confedRoleNames: String(env.CONFED_TAGS ?? '').split(',').map(s => s.trim()).filter(Boolean),
   };
 }
 
@@ -38,12 +40,14 @@ export function isFeedChannel(channel, cfg = pushConfig()) {
 async function ensureCategory(guild, feedChannel, cfg) {
   const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name.toLowerCase() === cfg.categoryName.toLowerCase());
   if (existing) return existing;
-  const memberRole = guild.roles.cache.find(r => r.name === cfg.memberRoleName);
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     { id: guild.members.me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] },
   ];
-  if (memberRole) overwrites.push({ id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] });
+  for (const roleName of [cfg.memberRoleName, ...(cfg.confedRoleNames ?? [])]) {
+    const role = guild.roles.cache.find(r => r.name === roleName);
+    if (role) overwrites.push({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] });
+  }
   const cat = await guild.channels.create({
     name: cfg.categoryName, type: ChannelType.GuildCategory, permissionOverwrites: overwrites,
     reason: 'Category for Travco push rooms',

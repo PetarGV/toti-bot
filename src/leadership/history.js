@@ -21,22 +21,26 @@ export function dayString(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }
 
+// tag: one alliance tag, or a list (confederation).
 export function currentAlliancePlayers(tag) {
+  const tags = [].concat(tag ?? []).map(t => String(t).toLowerCase()).filter(Boolean);
+  if (!tags.length) return [];
   return prepare(`
-    SELECT uid, player, COUNT(*) AS villages, SUM(population) AS population
+    SELECT uid, player, MAX(alliance) AS alliance, COUNT(*) AS villages, SUM(population) AS population
     FROM x_world
     WHERE uid IS NOT NULL AND uid != 0 AND player IS NOT NULL AND player != ''
-      AND LOWER(alliance) = LOWER(?)
+      AND LOWER(alliance) IN (${tags.map(() => '?').join(',')})
     GROUP BY uid, player
     ORDER BY LOWER(player)
-  `).all(tag);
+  `).all(...tags);
 }
 
 export function recordAllianceSnapshot(now = new Date(), cfg = leadershipConfig()) {
   if (!cfg.allianceTag) return 0;
   ensureHistoryTable();
   const day = dayString(now);
-  const players = currentAlliancePlayers(cfg.allianceTag);
+  // Every alliance of the confederation, so growth works for all of them.
+  const players = currentAlliancePlayers(cfg.allianceTags?.length ? cfg.allianceTags : cfg.allianceTag);
   const ins = prepare(`
     INSERT OR REPLACE INTO alliance_pop_history (day, uid, player, population, villages)
     VALUES (?, ?, ?, ?, ?)

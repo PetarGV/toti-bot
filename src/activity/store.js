@@ -41,8 +41,8 @@ export function contributionsSince(kind, since) {
 
 export function saveWeeklyStatus(week, rows) {
   ensureActivityTables();
-  prepare('DELETE FROM activity_weekly WHERE week = ?').run(week);
-  const ins = prepare('INSERT INTO activity_weekly (week, uid, player, status) VALUES (?, ?, ?, ?)');
+  // Per player, so each alliance of a confederation can save its own rows.
+  const ins = prepare('INSERT OR REPLACE INTO activity_weekly (week, uid, player, status) VALUES (?, ?, ?, ?)');
   for (const r of rows) ins.run(week, r.uid, r.player, r.status);
 }
 
