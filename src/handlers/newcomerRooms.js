@@ -3,7 +3,7 @@
 import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers } from '../leadership/history.js';
 import { newcomerRoomReason } from '../leadership/newcomer.js';
-import { createPersonalRoom, findRoomsCategory, plainMember, roomChannels } from '../jobs/leadership.js';
+import { createPersonalRoom, findRoomsCategories, findRoomsCategory, plainMember, roomChannels } from '../jobs/leadership.js';
 import { logger } from '../utils/logger.js';
 import { matchMemberToPlayer, normalizeNameForMatch } from '../utils/memberMapMonitor.js';
 import { roomNameFor } from '../leadership/rooms.js';
@@ -13,12 +13,12 @@ const inFlight = new Set();
 export async function handleNewcomerRoom(oldMember, newMember, cfg = leadershipConfig()) {
   if (!cfg.roomsAutoCreate || !cfg.roomsCategoryName) return null;
   if (inFlight.has(newMember.id)) return null;
-  const category = findRoomsCategory(newMember.guild, cfg);
-  if (!category) return null;
+  const categories = findRoomsCategories(newMember.guild, cfg);
+  if (!categories.length) return null;
 
   const after = plainMember(newMember);
   const before = oldMember && !oldMember.partial ? plainMember(oldMember) : null;
-  const rooms = roomChannels(newMember.guild, category);
+  const rooms = roomChannels(newMember.guild, categories);
   // Rooms the bot can't see hide their owners, so it can't rule out a duplicate.
   if (rooms.some(r => r.viewable === false)) return null;
   const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
@@ -38,6 +38,8 @@ export async function handleNewcomerRoom(oldMember, newMember, cfg = leadershipC
 
   inFlight.add(newMember.id);
   try {
+    const category = await findRoomsCategory(newMember.guild, cfg);
+    if (!category) return null;
     const ch = await createPersonalRoom(newMember.guild, category, after, players, { cfg });
     logger.info(`Newcomer room (${reason}) for ${after.displayName}: #${ch.name}`);
     return ch;

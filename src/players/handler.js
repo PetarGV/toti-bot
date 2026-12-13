@@ -6,7 +6,7 @@ import { fetchAllMembers } from '../utils/members.js';
 import { prepare } from '../db/client.js';
 import { leadershipConfig } from '../leadership/config.js';
 import { currentAlliancePlayers } from '../leadership/history.js';
-import { roomNameFor } from '../leadership/rooms.js';
+import { roomNameFor, isRoomsCategoryName } from '../leadership/rooms.js';
 import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
 import { memberDisplayName, normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
 import { looseName } from '../pushrooms/handler.js';
@@ -27,8 +27,11 @@ function links() {
 
 const plain = m => ({ id: m.id, joinedAt: m.joinedTimestamp ?? null, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean), roleNames: [...m.roles.cache.values()].map(r => r.name) });
 
-function roomsCategory(guild, cfg) {
-  return cfg.roomsCategoryName ? guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && looseName(c.name) === looseName(cfg.roomsCategoryName)) : null;
+// Ids of every personal-rooms category ("Personal rooms AXE 1", "... AXE 2", ...).
+function roomsCategoryIds(guild, cfg) {
+  return new Set(cfg.roomsCategoryName
+    ? guild.channels.cache.filter(c => c.type === ChannelType.GuildCategory && isRoomsCategoryName(c.name, cfg.roomsCategoryName)).map(c => c.id)
+    : []);
 }
 
 export function isLeader(member, cfg = leadershipConfig()) {
@@ -50,10 +53,10 @@ export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
   const normalized = normalizePlayersForMatch(pool);
   const lk = links();
   const matched = members.filter(m => matchMemberToAlliancePlayer(m, normalized, lk.get(m.id) ?? [])?.uid === player.uid);
-  const cat = roomsCategory(guild, cfg);
+  const cats = roomsCategoryIds(guild, cfg);
   let roomId = null;
-  if (cat) {
-    const rooms = [...guild.channels.cache.values()].filter(c => c.parentId === cat.id);
+  if (cats.size) {
+    const rooms = [...guild.channels.cache.values()].filter(c => cats.has(c.parentId));
     const want = normalizeNameForMatch(roomNameFor(player.player));
     // Room named after the player first; else a room where a matched
     // non-leader member has their own permission entry.
@@ -134,8 +137,7 @@ export async function handlePlayerMention(message, cfg = leadershipConfig()) {
 // A check-in posted in a personal room.
 export async function handleCheckinMessage(message, cfg = leadershipConfig()) {
   if (!message.guild || message.author?.bot || !message.channel?.parentId) return false;
-  const cat = roomsCategory(message.guild, cfg);
-  if (!cat || message.channel.parentId !== cat.id) return false;
+  if (!roomsCategoryIds(message.guild, cfg).has(message.channel.parentId)) return false;
   const parsed = parseCheckin(message.content);
   if (!parsed) return false;
   const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
@@ -176,11 +178,11 @@ export async function buildWeeklySummary(guild, name, cfg = leadershipConfig(), 
 
 // Sunday: post the summary in each room listed in PLAYER_SUMMARY_ROOMS.
 export async function postWeeklySummaries(guild, cfg, scorecard, badges) {
-  const cat = roomsCategory(guild, cfg);
-  if (!cat) return 0;
+  const cats = roomsCategoryIds(guild, cfg);
+  if (!cats.size) return 0;
   let posted = 0;
   for (const roomName of cfg.summaryRooms) {
-    const room = guild.channels.cache.find(c => c.parentId === cat.id && looseName(c.name) === looseName(roomName));
+    const room = guild.channels.cache.find(c => cats.has(c.parentId) && looseName(c.name) === looseName(roomName));
     if (!room) { logger.warn(`Weekly summary: room "${roomName}" not found`); continue; }
     const text = await buildWeeklySummary(guild, room.name, cfg, { scorecard, badges });
     if (!text) { logger.warn(`Weekly summary: no ${cfg.allianceTag} player for room "${room.name}"`); continue; }

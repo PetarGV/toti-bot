@@ -14,7 +14,10 @@ import {
   compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
   formatLeadersReport, chunkMessage, memberDisplayName, waitingForRole,
 } from '../leadership/report.js';
-import { planRoomUpkeep, roomNameFor, formatRoomsReport } from '../leadership/rooms.js';
+import {
+  planRoomUpkeep, roomNameFor, formatRoomsReport,
+  isRoomsCategoryName, pickRoomsCategory, nextRoomsCategoryName, CATEGORY_CHANNEL_LIMIT,
+} from '../leadership/rooms.js';
 import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
 
 const NO_PINGS = { parse: [] };
@@ -143,10 +146,12 @@ export async function runLeadersReport(client, cfg = leadershipConfig()) {
 // Case-, emoji- and symbol-insensitive ("🏠 PERSONAL ROOMS" matches "Personal rooms").
 const looseName = s => String(s).toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
 
-// Rooms in the category, with the members who have their own View overwrite.
-export function roomChannels(guild, category) {
+// Rooms in the category (or categories), with the members who have their own
+// View overwrite.
+export function roomChannels(guild, categories) {
+  const ids = new Set((Array.isArray(categories) ? categories : [categories]).map(c => c.id));
   return guild.channels.cache
-    .filter(c => c.parentId === category.id && c.type === ChannelType.GuildText)
+    .filter(c => ids.has(c.parentId) && c.type === ChannelType.GuildText)
     .map(c => ({
       id: c.id,
       name: c.name,
@@ -211,27 +216,65 @@ export async function createPersonalRoom(guild, category, member, players, { sor
   return ch;
 }
 
-export function findRoomsCategory(guild, cfg = leadershipConfig()) {
-  return cfg.roomsCategoryName ? findCategory(guild, cfg.roomsCategoryName) : null;
+// Every personal-rooms category ("Personal rooms", "Personal rooms AXE 1",
+// "Personal rooms AXE 2", ...), top to bottom.
+export function findRoomsCategories(guild, cfg = leadershipConfig()) {
+  if (!cfg.roomsCategoryName) return [];
+  return [...guild.channels.cache
+    .filter(c => c.type === ChannelType.GuildCategory && isRoomsCategoryName(c.name, cfg.roomsCategoryName))
+    .values()]
+    .sort((a, b) => a.rawPosition - b.rawPosition);
+}
+
+const childCount = (guild, category) => guild.channels.cache.filter(c => c.parentId === category.id).size;
+
+// The category a new room goes into: the first one with fewer than 50
+// channels. When all are full, a next one is created right below the last,
+// with the same permissions ("... AXE 2" -> "... AXE 3").
+export async function findRoomsCategory(guild, cfg = leadershipConfig()) {
+  const categories = findRoomsCategories(guild, cfg);
+  if (!categories.length) return null;
+  const pick = pickRoomsCategory(categories.map(c => ({ id: c.id, name: c.name, position: c.rawPosition, childCount: childCount(guild, c) })));
+  if (pick) return categories.find(c => c.id === pick.id);
+  const last = categories[categories.length - 1];
+  const name = nextRoomsCategoryName(last.name);
+  const created = await guild.channels.create({
+    name,
+    type: ChannelType.GuildCategory,
+    permissionOverwrites: [...last.permissionOverwrites.cache.values()].map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield })),
+    reason: `"${last.name}" is full (${CATEGORY_CHANNEL_LIMIT} channels)`,
+  });
+  await created.setPosition(last.position + 1).catch(err => logger.warn(`Couldn't move "${name}" below "${last.name}": ${err.message}`));
+  logger.info(`Rooms category "${last.name}" is full; created "${name}"`);
+  return created;
+}
+
+// Re-sorts each rooms category alphabetically on its own (rooms never move
+// between categories).
+export async function sortAllRooms(guild, categories) {
+  let sorted = false;
+  for (const category of categories) {
+    const r = await sortRooms(guild, category);
+    if (r.sortError) return { sorted, sortError: r.sortError };
+    sorted ||= r.sorted;
+  }
+  return { sorted, sortError: null };
 }
 
 export { plainMember };
 
-function findCategory(guild, name) {
-  return guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && looseName(c.name) === looseName(name)) ?? null;
-}
 
 export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const guild = getPrimaryGuild(client);
   if (!guild) throw new Error('Bot is not in a server.');
   if (!cfg.roomsCategoryName) throw new Error('ROOMS_CATEGORY_NAME is not set.');
   await guild.channels.fetch();
-  const category = findCategory(guild, cfg.roomsCategoryName);
-  if (!category) throw new Error(`Category "${cfg.roomsCategoryName}" not found.`);
+  const categories = findRoomsCategories(guild, cfg);
+  if (!categories.length) throw new Error(`Category "${cfg.roomsCategoryName}" not found.`);
 
   const fetched = await fetchAllMembers(guild);
   const members = [...fetched.values()].map(plainMember);
-  const rooms = () => roomChannels(guild, category);
+  const rooms = () => roomChannels(guild, findRoomsCategories(guild, cfg));
   const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
   const roomNamesFor = m => {
     const match = matchMemberToPlayer(m, players);
@@ -244,13 +287,14 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const created = [];
   if (cfg.roomsAutoCreate && plan.hidden.length === 0) {
     for (const m of plan.missing.slice(0, cfg.roomsAutoCreateMax)) {
-      const ch = await createPersonalRoom(guild, category, m, players, { sort: false });
+      const category = await findRoomsCategory(guild, cfg);
+      const ch = await createPersonalRoom(guild, category, m, players, { sort: false, cfg });
       created.push({ memberId: m.id, channelId: ch.id });
     }
   }
 
   plan = planRoomUpkeep({ channels: rooms(), ...planArgs });
-  const { sorted, sortError } = plan.hidden.length ? { sorted: false, sortError: null } : await sortRooms(guild, category);
+  const { sorted, sortError } = plan.hidden.length ? { sorted: false, sortError: null } : await sortAllRooms(guild, findRoomsCategories(guild, cfg));
 
   const channel = await ensureReportsChannel(guild, cfg);
   await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate }));
