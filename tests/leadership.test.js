@@ -144,3 +144,19 @@ test('formatLeadersReport says when the sitter list is empty and lists names, no
   assert.match(text, /\*\*Molesz\*\*/);
   assert.doesNotMatch(text, /<@1>/);
 });
+
+test('compareDiscordToGame keeps DISCORD_EXEMPT players out of notOnDiscord', () => {
+  const ps = [
+    { uid: 1, player: 'Alacabacak', population: 500, villages: 2 },
+    { uid: 2, player: 'babus', population: 300, villages: 1 },
+    { uid: 3, player: 'Ryzen', population: 400, villages: 2 },
+  ];
+  const r = compareDiscordToGame({ members: [], players: ps, memberRoleName: 'AXE', discordExempt: ['alacabacak', 'Babus'] });
+  assert.deepEqual(r.notOnDiscord.map(p => p.player), ['Ryzen']);
+  assert.deepEqual(r.exempt.map(p => p.player), ['Alacabacak', 'babus']);
+  const text = formatLeadersReport({
+    allianceTag: 'AXE', dateLabel: 'x', comparison: r, noSitter: [], sitterChannelFound: false, growth: null,
+  });
+  assert.match(text, /not on Discord \(1\)/);
+  assert.match(text, /Can't join Discord, not counted: Alacabacak, babus/);
+});
