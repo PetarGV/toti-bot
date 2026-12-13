@@ -36,6 +36,10 @@ export function leadershipConfig(env = process.env) {
     sitterChannelName: (env.SITTER_CHANNEL_NAME ?? 'sitter-list').trim(),
     roomsCategoryName: (env.ROOMS_CATEGORY_NAME ?? '').trim(),
     roomsAutoCreate: flag(env.ROOMS_AUTO_CREATE),
+    // Give the alliance role (AXE, LGN...) to members whose name matches a
+    // player of that alliance, and take away the join role (JOIN_ROLE_NAME).
+    allianceRoleAuto: flag(env.ALLIANCE_ROLE_AUTO),
+    joinRoleName: (env.JOIN_ROLE_NAME ?? '').trim(),
     roomsAutoCreateMax: Number.parseInt(env.ROOMS_AUTO_CREATE_MAX ?? '5', 10) || 5,
     timezone: (env.REPORT_TZ ?? 'Europe/Sofia').trim(),
     // node-cron expressions, evaluated in `timezone`.
