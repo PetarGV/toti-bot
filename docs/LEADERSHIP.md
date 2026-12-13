@@ -51,8 +51,22 @@ Sections:
   every map fetch (daily, 06:00 UTC), so the first comparison appears a week
   after the feature goes live.
 
-Matching uses the **server nickname** (display name), ignoring case, accents
-and symbols, the same way as `/admin sync-members`.
+Matching, strongest first (case, accents and symbols ignored):
+
+1. an `/admin link` (always wins; a linked member is never guessed),
+2. the game name inside the server nickname, username or global name,
+3. a **similar-name guess** (`src/utils/nameMatch.js`): same name without
+   digits (Jelic76 = jelic), a whole word of the name (Latoya (cynicalnina) =
+   Latoya1876!), one name containing the other (Moose = IamMoose), or a typo /
+   swapped letters (darcklife = dracklife., David8577 = Davide9577). Only
+   among confederation players nobody matched yet, and only when the guess is
+   clearly the best one and no other member guesses the same player.
+
+Guesses are listed under "Matched by similar name"; weaker or ambiguous ones
+(Evilstratos → EVILAlex?) under "Possible matches, please confirm" and are
+not linked. To fix or confirm one, `/admin link` the member to the game name.
+The guesses also feed the activity scorecard, def calls and `/player` cards.
+New personal rooms still only use exact matches (or the alliance role).
 
 Run now: `/leaders report`.
 

@@ -1,7 +1,8 @@
 // Pure logic for the weekly leaders' report. No Discord or DB access here so
 // it can be unit tested with plain objects.
 
-import { matchMemberToPlayer, memberDisplayName, normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
+import { matchMemberToPlayer, memberDisplayName, normalizeNameForMatch } from '../utils/memberMapMonitor.js';
+import { matchAllMembers } from '../utils/nameMatch.js';
 
 // "-" only counts when spaced, so hyphenated names ("Annie-Case") survive.
 const SEPARATORS = /\s+[-–—]+>?\s+|\s*(?:[:|=→]|->|=>)\s*|\s+(?:sitters?|sat by)\b/i;
@@ -38,16 +39,17 @@ export function playersWithoutSitter(players, ownerNames) {
   });
 }
 
-// Which alliance player is this member? Server nickname first, then a manual
-// /admin link, then their Discord username / global name as a fallback.
+// Which alliance player is this member? A manual /admin link first (always
+// wins), then the server nickname, then their Discord username / global name.
+// Exact rules only; matchAllMembers (utils/nameMatch.js) adds fuzzy guesses.
 export function matchMemberToAlliancePlayer(member, normalizedPlayers, linkedIgns = []) {
-  const byNick = matchMemberToPlayer(member, normalizedPlayers);
-  if (byNick.status === 'matched') return byNick.player;
   for (const ign of linkedIgns) {
     const n = normalizeNameForMatch(ign);
     const p = normalizedPlayers.find(x => x.normalizedName === n);
     if (p) return p;
   }
+  const byNick = matchMemberToPlayer(member, normalizedPlayers);
+  if (byNick.status === 'matched') return byNick.player;
   for (const alt of member.altNames ?? []) {
     const r = matchMemberToPlayer({ displayName: alt }, normalizedPlayers);
     if (r.status === 'matched') return r.player;
@@ -57,18 +59,24 @@ export function matchMemberToAlliancePlayer(member, normalizedPlayers, linkedIgn
 
 // members: [{ id, displayName, altNames?, roleNames: string[], bot? }]
 // players: [{ uid, player, villages, population }] — alliance players only
+// matchPool: every confederation player (defaults to players), so a member is
+//            never guessed onto this alliance's player when they're another's
 // linksById: Map(discordId -> [ign]) from /admin link
-export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [], linksById = new Map(), discordExempt = [] }) {
+export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [], linksById = new Map(), discordExempt = [], matchPool = players }) {
   const exemptSet = new Set(discordExempt.map(normalizeNameForMatch).filter(Boolean));
   const humans = members.filter(m => !m.bot);
-  const normalizedPlayers = normalizePlayersForMatch(players);
+  const pool = [...matchPool];
+  for (const p of players) if (!pool.some(x => x.uid === p.uid)) pool.push(p);
+  const match = matchAllMembers(humans, pool, linksById);
+  const ours = new Set(players.map(p => p.uid));
   const memberByUid = new Map();
   const matchedMemberIds = new Set();
 
   for (const member of humans) {
-    const player = matchMemberToAlliancePlayer(member, normalizedPlayers, linksById.get(member.id) ?? []);
+    const player = match.byId.get(member.id);
     if (!player) continue;
     matchedMemberIds.add(member.id);
+    if (!ours.has(player.uid)) continue;
     const list = memberByUid.get(player.uid) ?? [];
     list.push(member);
     memberByUid.set(player.uid, list);
@@ -95,7 +103,9 @@ export function compareDiscordToGame({ members, players, memberRoleName, leaderR
     && !m.roleNames.some(r => leaderSet.has(r)),
   );
 
-  return { notOnDiscord, exempt, missingRole, roleButNotInGame };
+  const fuzzy = match.fuzzy.filter(f => ours.has(f.player.uid));
+  const unsure = match.unsure.filter(u => u.candidates.some(c => ours.has(c.player.uid)));
+  return { notOnDiscord, exempt, missingRole, roleButNotInGame, fuzzy, unsure };
 }
 
 // current/previous: [{ uid, player, population, villages }]
@@ -148,6 +158,17 @@ export function formatLeadersReport({
   parts.push(listOrNone(comparison.notOnDiscord, p => `**${p.player}** (${p.population} pop, ${p.villages} vil)`));
   if (comparison.exempt?.length) {
     parts.push(`_Can't join Discord, not counted: ${comparison.exempt.map(p => p.player).join(', ')}_`);
+  }
+
+  if (comparison.fuzzy?.length) {
+    parts.push(`## 🔗 Matched by similar name (${comparison.fuzzy.length})`);
+    parts.push(listOrNone(comparison.fuzzy, f => `**${f.member.displayName}** → ${f.player.player}`));
+    parts.push('_Wrong one? `/admin link` the member to their real game name and the guess is dropped._');
+  }
+  if (comparison.unsure?.length) {
+    parts.push(`## 🤔 Possible matches, please confirm (${comparison.unsure.length})`);
+    parts.push(listOrNone(comparison.unsure, u => `**${u.member.displayName}** → ${u.candidates.map(c => `${c.player.player}?`).join(' / ')}`));
+    parts.push('_Not linked automatically. If right, use `/admin link` (member, game name)._');
   }
 
   parts.push(`## 🏷️ On Discord but missing the ${allianceTag} role (${comparison.missingRole.length})`);

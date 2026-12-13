@@ -8,6 +8,7 @@ import { leadershipConfig, unitConfig } from '../leadership/config.js';
 import { currentAlliancePlayers } from '../leadership/history.js';
 import { roomNameFor, isAnyRoomsCategoryName } from '../leadership/rooms.js';
 import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
+import { matchAllMembers } from '../utils/nameMatch.js';
 import { memberDisplayName, normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
 import { looseName } from '../pushrooms/handler.js';
 import { parseCheckin } from './checkin.js';
@@ -62,9 +63,9 @@ export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
   const pool = currentAlliancePlayers(tagsOf(cfg));
   const unit = unitFor(player, cfg);
   if (!pool.some(p => p.uid === player.uid)) pool.push({ uid: player.uid, player: player.player });
-  const normalized = normalizePlayersForMatch(pool);
   const lk = links();
-  const matched = members.filter(m => matchMemberToAlliancePlayer(m, normalized, lk.get(m.id) ?? [])?.uid === player.uid);
+  const { byId } = matchAllMembers(members, pool, lk);
+  const matched = members.filter(m => byId.get(m.id)?.uid === player.uid);
   const cats = roomsCategoryIds(guild, cfg);
   let roomId = null;
   if (cats.size) {

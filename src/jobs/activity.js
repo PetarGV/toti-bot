@@ -7,7 +7,8 @@ import { logger } from '../utils/logger.js';
 import { fetchAllMembers } from '../utils/members.js';
 import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo, ensureHistoryTable, dayString } from '../leadership/history.js';
-import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
+import { chunkMessage } from '../leadership/report.js';
+import { matchAllMembers } from '../utils/nameMatch.js';
 import { normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
 import { leaderboard } from '../pushrooms/store.js';
 import { contributionsSince, populationSeries, previousWeekStatus, saveWeeklyStatus } from '../activity/store.js';
@@ -19,14 +20,16 @@ import { postWeeklySummaries } from '../players/handler.js';
 const NO_PINGS = { parse: [] };
 
 // Resolves Discord ids and free-text names to alliance player uids.
-export function makeResolver(players, members, linksById = new Map()) {
+export function makeResolver(players, members, linksById = new Map(), matchPool = players) {
   const normalized = normalizePlayersForMatch(players);
   const byName = new Map(normalized.map(p => [p.normalizedName, p.uid]));
   const byMember = new Map();
   const byMemberName = new Map();
+  const ours = new Set(players.map(p => p.uid));
+  const { byId } = matchAllMembers(members, [...matchPool, ...players.filter(p => !matchPool.some(x => x.uid === p.uid))], linksById);
   for (const m of members) {
-    const p = matchMemberToAlliancePlayer(m, normalized, linksById.get(m.id) ?? []);
-    if (!p) continue;
+    const p = byId.get(m.id);
+    if (!p || !ours.has(p.uid)) continue;
     byMember.set(m.id, p.uid);
     for (const n of [m.displayName, ...(m.altNames ?? [])]) {
       const key = normalizeNameForMatch(n);
@@ -72,7 +75,8 @@ export async function buildActivityReport(guild, cfg = leadershipConfig(), now =
   const players = currentAlliancePlayers(cfg.allianceTag);
   if (players.length === 0) throw new Error(`No ${cfg.allianceTag} players in the map data. Has the map been fetched?`);
   const members = [...(await fetchAllMembers(guild)).values()].map(plainMember).filter(m => !m.bot);
-  const resolver = makeResolver(players, members, linksById());
+  const pool = cfg.allianceTags?.length > 1 ? currentAlliancePlayers(cfg.allianceTags) : players;
+  const resolver = makeResolver(players, members, linksById(), pool);
 
   const base = snapshotDaysAgo(7, now);
   const seriesByUid = populationSeries(dayString(new Date(now.getTime() - 14 * 86400_000)));
