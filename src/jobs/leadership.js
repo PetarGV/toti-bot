@@ -97,6 +97,7 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
   }
   const comparison = compareDiscordToGame({
     members, players, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, linksById,
+    discordExempt: cfg.discordExempt,
   });
 
   const sitterText = await readSitterText(guild, cfg);

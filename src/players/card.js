@@ -94,7 +94,7 @@ export function collectCard(player, { memberIds = [], allianceTag = '', now = Ma
 const fmt = n => Number(n).toLocaleString('en-US');
 const signed = n => (n == null ? 'n/a' : `${n >= 0 ? '+' : ''}${fmt(n)}`);
 
-// discord: { members: [{ id, displayName }], hasRole, roomId } or null
+// discord: { members: [{ id, displayName }], hasRole, roomId, exempt } or null
 export function formatCard(c, discord = null) {
   const p = c.player;
   const L = [];
@@ -129,7 +129,7 @@ export function formatCard(c, discord = null) {
   L.push(`**Activity:** ${c.weeks.length ? c.weeks.map(w => `${STATUS[w.status] ?? '⚪'} ${w.week.slice(5)}`).join(' · ') : 'no scorecard yet'}`);
   L.push(`**Contribution:** push ${fmt(c.push7)} this week (${fmt(c.pushAll)} total) · def ${fmt(c.def7)} this week (${fmt(c.defAll)} total) · def calls answered ${c.answered}/${c.reach} they could reach`);
   if (discord) {
-    const who = discord.members.length ? discord.members.map(m => `**${m.displayName}**`).join(', ') : 'not found on Discord';
+    const who = discord.members.length ? discord.members.map(m => `**${m.displayName}**`).join(', ') : (discord.exempt ? "can't join Discord (exempt)" : 'not found on Discord');
     const joined = discord.joinedAt ? ` · joined <t:${Math.floor(discord.joinedAt / 1000)}:d>` : '';
     L.push(`**Discord:** ${who}${discord.members.length ? ` · role ${discord.hasRole ? '✅' : '❌'} · room ${discord.roomId ? `<#${discord.roomId}>` : '❌'}${joined}` : ''}`);
   }

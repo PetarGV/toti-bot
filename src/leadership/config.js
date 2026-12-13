@@ -25,6 +25,9 @@ export function leadershipConfig(env = process.env) {
     // Roles that count as leadership: they see every personal room and are
     // never treated as a room's owner.
     leaderRoleNames: list(env.LEADER_ROLE_NAMES, 'Cesar,Imperators'),
+    // Game names of players who can't join Discord (e.g. Discord is blocked in
+    // their country). Listed apart in the report instead of "not on Discord".
+    discordExempt: list(env.DISCORD_EXEMPT, ''),
     reportsChannelName: (env.REPORTS_CHANNEL_NAME ?? 'leadership-reports').trim(),
     // When the reports channel is missing it is created next to this channel,
     // inheriting its category's (leaders-only) permissions.

@@ -15,6 +15,7 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   ALLIANCE_TAG = "AXE"
   MEMBER_ROLE_NAME = "AXE"
   LEADER_ROLE_NAMES = "Founder,Leader"
+  DISCORD_EXEMPT = "Alacabacak,babus"   # can't join Discord (blocked in Turkey); not flagged as "not on Discord"
   REPORTS_CHANNEL_NAME = "leadership-reports"
   LEADERSHIP_CHANNEL_NAME = "leadership"
   SITTER_CHANNEL_NAME = "sitter-list"

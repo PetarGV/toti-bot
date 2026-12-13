@@ -15,7 +15,9 @@ it next to `#leadership`, in the same category, with that category's
 Sections:
 
 - **In the alliance in game but not on Discord**: alliance players in map.sql
-  with no server member whose nickname contains their game name.
+  with no server member whose nickname contains their game name. Players in
+  `DISCORD_EXEMPT` (game names, comma-separated; e.g. Discord is blocked in
+  their country) are not counted and are named on one line below the list.
 - **On Discord but missing the member role**: matched members without
   `MEMBER_ROLE_NAME`.
 - **Have the member role but not found in game**: left the alliance, or their

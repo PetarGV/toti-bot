@@ -58,7 +58,8 @@ export function matchMemberToAlliancePlayer(member, normalizedPlayers, linkedIgn
 // members: [{ id, displayName, altNames?, roleNames: string[], bot? }]
 // players: [{ uid, player, villages, population }] — alliance players only
 // linksById: Map(discordId -> [ign]) from /admin link
-export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [], linksById = new Map() }) {
+export function compareDiscordToGame({ members, players, memberRoleName, leaderRoleNames = [], linksById = new Map(), discordExempt = [] }) {
+  const exemptSet = new Set(discordExempt.map(normalizeNameForMatch).filter(Boolean));
   const humans = members.filter(m => !m.bot);
   const normalizedPlayers = normalizePlayersForMatch(players);
   const memberByUid = new Map();
@@ -74,10 +75,14 @@ export function compareDiscordToGame({ members, players, memberRoleName, leaderR
   }
 
   const notOnDiscord = [];
+  const exempt = [];
   const missingRole = [];
   for (const player of players) {
     const found = memberByUid.get(player.uid);
-    if (!found) { notOnDiscord.push(player); continue; }
+    if (!found) {
+      (exemptSet.has(normalizeNameForMatch(player.player)) ? exempt : notOnDiscord).push(player);
+      continue;
+    }
     if (!found.some(m => m.roleNames.includes(memberRoleName))) {
       missingRole.push({ player, members: found });
     }
@@ -90,7 +95,7 @@ export function compareDiscordToGame({ members, players, memberRoleName, leaderR
     && !m.roleNames.some(r => leaderSet.has(r)),
   );
 
-  return { notOnDiscord, missingRole, roleButNotInGame };
+  return { notOnDiscord, exempt, missingRole, roleButNotInGame };
 }
 
 // current/previous: [{ uid, player, population, villages }]
@@ -141,6 +146,9 @@ export function formatLeadersReport({
 
   parts.push(`## 🎮 In ${allianceTag} in game but not on Discord (${comparison.notOnDiscord.length})`);
   parts.push(listOrNone(comparison.notOnDiscord, p => `**${p.player}** (${p.population} pop, ${p.villages} vil)`));
+  if (comparison.exempt?.length) {
+    parts.push(`_Can't join Discord, not counted: ${comparison.exempt.map(p => p.player).join(', ')}_`);
+  }
 
   parts.push(`## 🏷️ On Discord but missing the ${allianceTag} role (${comparison.missingRole.length})`);
   parts.push(listOrNone(comparison.missingRole, r => `**${r.player.player}** → ${r.members.map(mention).join(', ')}`));

@@ -67,7 +67,8 @@ export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
   }
   const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays, defenders: defUids(members, pool, lk) });
   const joined = matched.map(m => m.joinedAt).filter(Boolean);
-  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null });
+  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null,
+    exempt: cfg.discordExempt.some(n => normalizeNameForMatch(n) === normalizeNameForMatch(player.player)) });
 }
 
 export async function handlePlayerCommand(interaction) {
