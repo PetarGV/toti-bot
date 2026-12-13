@@ -39,7 +39,15 @@ The Sunday report ends with a weekly to-do: clean up #settle-chief-reserve (`RES
 Only when `ROOMS_CATEGORY_NAME` is set. A room's owner is the non-leader member
 with their own View permission on it.
 
-- Re-sorts the category's rooms alphabetically.
+Discord caps a category at 50 channels, so rooms can span several categories:
+`ROOMS_CATEGORY_NAME=Personal rooms` also matches "Personal rooms AXE 1",
+"Personal rooms AXE 2" and so on (the base name plus a suffix ending in a
+number). All of them count when looking for a member's room. A new room goes
+into the first category, top to bottom, with fewer than 50 channels; when all
+are full the bot creates the next one ("... AXE 3") right below the last, with
+the same permissions.
+
+- Re-sorts each category's rooms alphabetically (rooms never move between categories).
 - Lists members with the member role but no room. With `ROOMS_AUTO_CREATE=true`
   it creates up to `ROOMS_AUTO_CREATE_MAX` of them (named after the game name,
   category permissions + the member) with a welcome post.

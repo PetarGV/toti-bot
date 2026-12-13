@@ -79,3 +79,33 @@ export function formatRoomsReport({ dateLabel, plan, created = [], sorted = fals
   else lines.push(...plan.ownerless.map(ch => `• <#${ch.id}>`));
   return lines.join('\n');
 }
+
+// Discord allows at most 50 channels in a category, so personal rooms can
+// span a series: "Personal rooms" -> "Personal rooms AXE 1", "Personal rooms
+// AXE 2", ... A category belongs to the series when its name is the base name
+// exactly, or the base name plus a suffix that ends in a number (case, emoji
+// and symbols ignored).
+export const CATEGORY_CHANNEL_LIMIT = 50;
+
+const loose = s => String(s ?? '').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
+
+export function isRoomsCategoryName(name, baseName) {
+  const n = loose(name);
+  const base = loose(baseName);
+  if (!base || !n.startsWith(base)) return false;
+  const rest = n.slice(base.length);
+  return rest === '' || /\d$/.test(rest);
+}
+
+// categories: [{ id, name, position, childCount }] already filtered to the
+// series. Returns the first one (top to bottom) that still has room, or null.
+export function pickRoomsCategory(categories, limit = CATEGORY_CHANNEL_LIMIT) {
+  return [...categories].sort((a, b) => a.position - b.position).find(c => c.childCount < limit) ?? null;
+}
+
+// Name for the next category after `name`: bump its trailing number
+// ("Personal rooms AXE 2" -> "Personal rooms AXE 3"), else append " 2".
+export function nextRoomsCategoryName(name) {
+  const m = String(name).match(/^(.*?)(\d+)(\D*)$/);
+  return m ? `${m[1]}${Number(m[2]) + 1}${m[3]}` : `${name} 2`;
+}
