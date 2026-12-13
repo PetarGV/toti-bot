@@ -60,6 +60,7 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
   };
   const line = (r, sec, unit) => `${who(r)} ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec)}`;
   const head = [`🛡️ **Def call ${fmtCoords(call.village)} ${call.village.name || ''}**${call.defender ? ` · ${call.defender}` : ''}${call.needed ? ` · needs ${call.needed.toLocaleString('en-US')}` : ''}`];
+  if (call.note) head.push(`📝 ${call.note.replace(/\s+/g, ' ').slice(0, 300)}`);
   const pinged = new Set();
 
   if (call.impactAt == null) {

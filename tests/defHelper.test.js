@@ -23,6 +23,35 @@ test('parseImpact reads the usual formats', () => {
   assert.equal(parseImpact('soon'), null);
 });
 
+test('parseImpact reads the Travco def call format (no year, explicit UTC offset)', () => {
+  const now = zonedToUnix({ year: 2026, month: 12, day: 13, hour: 20, minute: 39 }, 'UTC');
+  const want = zonedToUnix({ year: 2026, month: 12, day: 16, hour: 22, minute: 39, second: 51 }, 'UTC');
+  assert.equal(parseImpact('22:39:51, 16.12. - UTC+0', { now }), want);
+  // explicit offset wins over TRAVIAN_TZ
+  assert.equal(parseImpact('22:39:51, 16.12. - UTC+0', { now, tz: 'Europe/Sofia' }), want);
+  assert.equal(parseImpact('22:39:51, 16.12. - UTC+2', { now }), want - 7200);
+  assert.equal(parseImpact('22:39:51, 16.12. - UTC−1', { now }), want + 3600);
+  assert.equal(parseImpact('16.12. 22:39:51', { now, tz: 'UTC' }), want);
+  assert.equal(parseImpact('22:39:51, 16.12.2026', { now, tz: 'UTC' }), want);
+  assert.equal(parseImpact('11.12.26 18:05', { tz: 'UTC' }), zonedToUnix({ year: 2026, month: 12, day: 11, hour: 18, minute: 5 }, 'UTC'));
+  // December call landing in January rolls into next year
+  assert.equal(parseImpact('01:00:00, 02.01. - UTC+0', { now }), zonedToUnix({ year: 2027, month: 1, day: 2, hour: 1, minute: 0 }, 'UTC'));
+  assert.equal(parseImpact('21:00:00 UTC+0', { now }), zonedToUnix({ year: 2026, month: 12, day: 13, hour: 21, minute: 0 }, 'UTC'));
+});
+
+test('parseDefCallEmbed reads a real Travco "New defense call" embed', () => {
+  const now = zonedToUnix({ year: 2026, month: 12, day: 13, hour: 20, minute: 39 }, 'UTC');
+  const call = parseDefCallEmbed({ title: 'New defense call', footer: { text: 'Natars' }, fields: [
+    { name: 'Village', value: '[0/0 - Natars](https://ts8.x1.europe.travian.com/karte.php?x=0&y=0)' },
+    { name: 'Impact time', value: '22:39:51, 16.12. - UTC+0' },
+    { name: 'Troops needed', value: '1' },
+    { name: 'Note', value: 'Test' }] }, { now });
+  assert.equal(call.village.x, 0);
+  assert.equal(call.impactAt, zonedToUnix({ year: 2026, month: 12, day: 16, hour: 22, minute: 39, second: 51 }, 'UTC'));
+  assert.equal(call.needed, 1);
+  assert.equal(call.note, 'Test');
+});
+
 test('parseDefCallEmbed vs troops-sent updates', () => {
   const call = parseDefCallEmbed({ title: 'New def call', fields: [
     { name: 'Defender village', value: '-45/-58 - 02. Amaterasu' }, { name: 'Impact time', value: '<t:1765473600:F>' }, { name: 'Amount', value: '25000' }] });
