@@ -4,9 +4,9 @@ import { ChannelType, OverwriteType, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { fetchAllMembers } from '../utils/members.js';
 import { prepare } from '../db/client.js';
-import { leadershipConfig } from '../leadership/config.js';
+import { leadershipConfig, unitConfig } from '../leadership/config.js';
 import { currentAlliancePlayers } from '../leadership/history.js';
-import { roomNameFor, isRoomsCategoryName } from '../leadership/rooms.js';
+import { roomNameFor, isAnyRoomsCategoryName } from '../leadership/rooms.js';
 import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
 import { memberDisplayName, normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
 import { looseName } from '../pushrooms/handler.js';
@@ -27,11 +27,22 @@ function links() {
 
 const plain = m => ({ id: m.id, joinedAt: m.joinedTimestamp ?? null, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean), roleNames: [...m.roles.cache.values()].map(r => r.name) });
 
-// Ids of every personal-rooms category ("Personal rooms AXE 1", "... AXE 2", ...).
+// Ids of every personal-rooms category of every alliance of the confederation
+// ("Personal rooms AXE 1", "... AXE 2", "Personal rooms LGN 1", ...).
 function roomsCategoryIds(guild, cfg) {
-  return new Set(cfg.roomsCategoryName
-    ? guild.channels.cache.filter(c => c.type === ChannelType.GuildCategory && isRoomsCategoryName(c.name, cfg.roomsCategoryName)).map(c => c.id)
+  const bases = cfg.roomsCategoryNames?.length ? cfg.roomsCategoryNames : [cfg.roomsCategoryName].filter(Boolean);
+  return new Set(bases.length
+    ? guild.channels.cache.filter(c => c.type === ChannelType.GuildCategory && isAnyRoomsCategoryName(c.name, bases)).map(c => c.id)
     : []);
+}
+
+// Every alliance tag of the confederation (main alliance first).
+const tagsOf = cfg => (cfg.allianceTags?.length ? cfg.allianceTags : [cfg.allianceTag].filter(Boolean));
+
+// The confederation alliance a player is in, or the main one.
+function unitFor(player, cfg) {
+  const a = String(player?.alliance ?? '').toLowerCase();
+  return cfg.units?.find(u => u.tag.toLowerCase() === a) ?? { tag: cfg.allianceTag, memberRoleName: cfg.memberRoleName };
 }
 
 export function isLeader(member, cfg = leadershipConfig()) {
@@ -41,14 +52,15 @@ export function isLeader(member, cfg = leadershipConfig()) {
 }
 
 export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
-  const player = findPlayer(name, cfg.allianceTag);
+  const player = findPlayer(name, tagsOf(cfg));
   if (!player) return null;
   let cache = guild.members.cache;
   try { cache = await fetchAllMembers(guild); } catch (err) { logger.warn(`Player card: member fetch failed, using cache: ${err.message}`); }
   const members = [...cache.values()].map(plain).filter(m => !m.bot);
   // Match against every alliance player, so a nickname that mentions someone
   // else ("GGbomb, sitter of X") goes to the right person.
-  const pool = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+  const pool = currentAlliancePlayers(tagsOf(cfg));
+  const unit = unitFor(player, cfg);
   if (!pool.some(p => p.uid === player.uid)) pool.push({ uid: player.uid, player: player.player });
   const normalized = normalizePlayersForMatch(pool);
   const lk = links();
@@ -65,9 +77,9 @@ export async function buildPlayerCard(guild, name, cfg = leadershipConfig()) {
       ?? rooms.find(c => [...c.permissionOverwrites.cache.values()].some(o => o.type === OverwriteType.Member && owners.has(o.id)));
     roomId = room?.id ?? null;
   }
-  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: cfg.allianceTag, core: cfg.core, stallDays: cfg.stallDays, defenders: defUids(members, pool, lk) });
+  const card = collectCard(player, { memberIds: matched.map(m => m.id), allianceTag: unit.tag, confedTags: tagsOf(cfg), core: cfg.core, stallDays: cfg.stallDays, defenders: defUids(members, pool, lk) });
   const joined = matched.map(m => m.joinedAt).filter(Boolean);
-  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(cfg.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null,
+  return formatCard(card, { members: matched, hasRole: matched.some(m => m.roleNames.includes(unit.memberRoleName)), roomId, joinedAt: joined.length ? Math.min(...joined) : null,
     exempt: cfg.discordExempt.some(n => normalizeNameForMatch(n) === normalizeNameForMatch(player.player)) });
 }
 
@@ -76,14 +88,14 @@ export async function handlePlayerCommand(interaction) {
   const name = interaction.options.getString('name');
   const cfg = leadershipConfig();
   if (sub === 'note') {
-    const player = findPlayer(name, cfg.allianceTag);
+    const player = findPlayer(name, tagsOf(cfg));
     if (!player) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
     const text = interaction.options.getString('text').slice(0, 500);
     addNote({ uid: player.uid, player: player.player, authorId: interaction.user.id, authorName: interaction.member ? memberDisplayName(interaction.member) : interaction.user.username, text });
     return interaction.reply({ ephemeral: true, content: `📝 Note saved on **${player.player}**.`, allowedMentions: NO_PINGS });
   }
   if (sub === 'set') {
-    const player = findPlayer(name, cfg.allianceTag);
+    const player = findPlayer(name, tagsOf(cfg));
     if (!player) return interaction.reply({ ephemeral: true, content: `No player found for "${name}".` });
     const capRaw = interaction.options.getString('capital');
     const cropRaw = interaction.options.getString('croppers');
@@ -141,9 +153,9 @@ export async function handleCheckinMessage(message, cfg = leadershipConfig()) {
   if (!roomsCategoryIds(message.guild, cfg).has(message.channel.parentId)) return false;
   const parsed = parseCheckin(message.content);
   if (!parsed) return false;
-  const players = cfg.allianceTag ? currentAlliancePlayers(cfg.allianceTag) : [];
+  const players = currentAlliancePlayers(tagsOf(cfg));
   let player = message.member ? matchMemberToAlliancePlayer(plain(message.member), normalizePlayersForMatch(players), links().get(message.author.id) ?? []) : null;
-  if (!player) player = findPlayer(message.channel.name, cfg.allianceTag);
+  if (!player) player = findPlayer(message.channel.name, tagsOf(cfg));
   const name = player?.player ?? (message.member ? memberDisplayName(message.member) : message.author.username);
   saveCheckin({
     messageId: message.id, uid: player?.uid ?? null, player: name, discordId: message.author.id, channelId: message.channelId,
@@ -163,18 +175,20 @@ export async function handleCheckinMessage(message, cfg = leadershipConfig()) {
 // Weekly summary text for one player, from a fresh scorecard (preview) or a
 // given one (the Sunday run).
 export async function buildWeeklySummary(guild, name, cfg = leadershipConfig(), given = null) {
-  const player = findPlayer(name, cfg.allianceTag);
+  const player = findPlayer(name, tagsOf(cfg));
   if (!player) return null;
   let scorecard = given?.scorecard; let badges = given?.badges;
   if (!scorecard) {
     const { buildActivityReport } = await import('../jobs/activity.js');
-    ({ scorecard } = await buildActivityReport(guild, cfg));
+    // The player's own alliance's scorecard (AXE or LGN ...).
+    const unit = cfg.units?.find(u => u.tag.toLowerCase() === String(player.alliance ?? '').toLowerCase());
+    ({ scorecard } = await buildActivityReport(guild, unit ? unitConfig(cfg, unit) : cfg));
     badges = pickBadges(scorecard.rows);
   }
   const row = scorecard.rows.find(r => r.uid === player.uid);
   if (!row) return null;
   const dateLabel = new Date().toLocaleDateString('en-GB', { timeZone: cfg.timezone, weekday: 'short', day: 'numeric', month: 'short' });
-  return formatWeeklySummary({ row, of: scorecard.rows.length, badges, trend: rankTrend(player.uid), dateLabel, allianceTag: cfg.allianceTag });
+  return formatWeeklySummary({ row, of: scorecard.rows.length, badges, trend: rankTrend(player.uid), dateLabel, allianceTag: unitFor(player, cfg).tag });
 }
 
 // Sunday: post the summary in each room listed in PLAYER_SUMMARY_ROOMS.

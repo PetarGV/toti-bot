@@ -10,7 +10,8 @@ import { normalizeNameForMatch } from '../utils/memberMapMonitor.js';
 // duplicates when an owner can't be read from the overwrites).
 // A channel with viewable === false is hidden from the bot: Discord doesn't
 // give it the room's member overwrites, so its owner is unknown.
-export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNames = [], roomNamesFor = m => [m.displayName] }) {
+// skipIds: members who already have a room elsewhere (another alliance's series).
+export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNames = [], roomNamesFor = m => [m.displayName], skipIds = new Set() }) {
   const leaderSet = new Set(leaderRoleNames);
   const byId = new Map(members.map(m => [m.id, m]));
   const isLeader = m => m.roleNames.some(r => leaderSet.has(r));
@@ -30,7 +31,7 @@ export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNa
   const roomKeys = new Set(channels.map(ch => normalizeNameForMatch(ch.name)));
   const hasNamedRoom = m => roomNamesFor(m).some(n => n && roomKeys.has(normalizeNameForMatch(n)));
   const missing = members
-    .filter(m => !m.bot && m.roleNames.includes(memberRoleName) && !isLeader(m) && !ownedBy.has(m.id) && !hasNamedRoom(m))
+    .filter(m => !m.bot && m.roleNames.includes(memberRoleName) && !isLeader(m) && !ownedBy.has(m.id) && !skipIds.has(m.id) && !hasNamedRoom(m))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const sorted = [...channels].sort((a, b) => a.name.localeCompare(b.name));
@@ -52,8 +53,8 @@ export function roomNameFor(name) {
     .slice(0, 90) || 'member';
 }
 
-export function formatRoomsReport({ dateLabel, plan, created = [], sorted = false, sortError = null, autoCreate }) {
-  const lines = [`# 🏠 Personal rooms upkeep — ${dateLabel}`];
+export function formatRoomsReport({ dateLabel, plan, created = [], sorted = false, sortError = null, autoCreate, allianceTag = '' }) {
+  const lines = [`# 🏠 Personal rooms upkeep${allianceTag ? ` ${allianceTag}` : ''} — ${dateLabel}`];
   if (plan.hidden?.length) {
     lines.push(`## ⚠️ The bot can't see ${plan.hidden.length} room(s)`);
     lines.push('Discord hides a room\'s members from the bot until it has View Channel there, so no rooms were created or re-sorted, to avoid duplicates. Give the TotiBot role View Channel + Manage Channels in these rooms (or sync them with the category), then run `/leaders rooms` again:');
@@ -89,12 +90,31 @@ export const CATEGORY_CHANNEL_LIMIT = 50;
 
 const loose = s => String(s ?? '').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '');
 
-export function isRoomsCategoryName(name, baseName) {
+function matchesSeries(name, baseName) {
   const n = loose(name);
   const base = loose(baseName);
   if (!base || !n.startsWith(base)) return false;
   const rest = n.slice(base.length);
   return rest === '' || /\d$/.test(rest);
+}
+
+// allBaseNames: every alliance's series in a confederation ("Personal rooms",
+// "Personal rooms LGN"). A category belongs to the longest base it matches, so
+// "Personal rooms LGN 1" is LGN's even though it also starts with "Personal rooms".
+export function roomsSeriesOf(name, allBaseNames = []) {
+  return allBaseNames
+    .filter(b => matchesSeries(name, b))
+    .sort((a, b) => loose(b).length - loose(a).length)[0] ?? null;
+}
+
+export function isRoomsCategoryName(name, baseName, allBaseNames = [baseName]) {
+  if (!matchesSeries(name, baseName)) return false;
+  return loose(roomsSeriesOf(name, allBaseNames.includes(baseName) ? allBaseNames : [baseName, ...allBaseNames])) === loose(baseName);
+}
+
+// Any alliance's personal-rooms category.
+export function isAnyRoomsCategoryName(name, allBaseNames = []) {
+  return roomsSeriesOf(name, allBaseNames) != null;
 }
 
 // categories: [{ id, name, position, childCount }] already filtered to the

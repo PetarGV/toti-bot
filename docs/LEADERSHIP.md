@@ -6,6 +6,28 @@ Discord. The bot never logs in to Travian.
 Turn on with `FEATURES` containing `leadership` and `ALLIANCE_TAG` set.
 Settings live in `fly.toml` `[env]` (see `.env.example` for the full list).
 
+## Confederation (`CONFED_TAGS`)
+
+`CONFED_TAGS=LGN` adds alliances that share this Discord with `ALLIANCE_TAG`.
+Each one has a Discord role named after its tag (`LGN`) and its own rooms
+series, `ROOMS_CATEGORY_NAME` plus the tag: "Personal rooms LGN 1",
+"Personal rooms LGN 2", ... A category belongs to the longest series name it
+matches, so "Personal rooms LGN 1" is never counted as an AXE rooms category.
+
+- Leaders' report, activity scorecard and no-growth alerts: one per alliance,
+  main alliance first. An extra alliance with no players in map.sql is skipped.
+  The weekly to-do (with "waiting without a role", any confederation role
+  counts) is only in the main report.
+- Rooms upkeep and newcomer rooms: per alliance, each in its own series. A
+  member who already has a room in any series doesn't get a second one.
+- Def call helper, player-card neighbours, map watch and `/farms`: all
+  alliances together count as "us".
+- Player cards and check-ins: any alliance's players and rooms; the card's
+  rank and role check use the player's own alliance.
+- Push rooms: the "Pushes" category, when the bot creates it, lets every
+  alliance's role view and post.
+- Badges and the weekly personal-room summaries stay main-alliance only.
+
 ## Weekly leaders' report (Sunday 18:00, `REPORT_TZ`)
 
 Posted in `#leadership-reports`. If that channel doesn't exist, the bot creates

@@ -5,7 +5,7 @@ import { prepare } from '../db/client.js';
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
 import { fetchAllMembers } from '../utils/members.js';
-import { leadershipConfig } from '../leadership/config.js';
+import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo, ensureHistoryTable, dayString } from '../leadership/history.js';
 import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
 import { normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
@@ -102,21 +102,33 @@ export async function buildActivityReport(guild, cfg = leadershipConfig(), now =
 }
 
 // save: store this week's statuses (scheduled runs only, so a manual check
-// mid-week doesn't count as "last week").
+// mid-week doesn't count as "last week"). One scorecard per alliance of the
+// confederation; badges and the personal-room summaries are the main
+// alliance's only.
 export async function runActivityReport(client, cfg = leadershipConfig(), { save = false } = {}) {
   const guild = getPrimaryGuild(client);
   if (!guild) throw new Error('Bot is not in a server.');
   const channel = await ensureReportsChannel(guild, cfg);
-  const { text, scorecard, week } = await buildActivityReport(guild, cfg);
-  for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: NO_PINGS });
-  if (save) {
-    saveWeeklyStatus(week, scorecard.rows);
-    saveWeeklyRanks(week, scorecard.rows);
-    const badges = pickBadges(scorecard.rows);
-    saveBadges(week, badges);
-    await postWeeklySummaries(guild, cfg, scorecard, badges).catch(err => logger.error('Weekly summaries failed:', err));
+  let first = null;
+  for (const unit of unitConfigs(cfg)) {
+    if (!unit.primary && currentAlliancePlayers(unit.allianceTag).length === 0) {
+      logger.warn(`Activity scorecard: no ${unit.allianceTag} players in the map data, skipped`);
+      continue;
+    }
+    const { text, scorecard, week } = await buildActivityReport(guild, unit);
+    for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: NO_PINGS });
+    if (save) {
+      saveWeeklyStatus(week, scorecard.rows);
+      saveWeeklyRanks(week, scorecard.rows);
+      if (unit.primary) {
+        const badges = pickBadges(scorecard.rows);
+        saveBadges(week, badges);
+        await postWeeklySummaries(guild, unit, scorecard, badges).catch(err => logger.error('Weekly summaries failed:', err));
+      }
+    }
+    first ??= scorecard;
   }
-  return { channel, scorecard };
+  return { channel, scorecard: first };
 }
 
 export function startActivityJob(client, cfg = leadershipConfig()) {

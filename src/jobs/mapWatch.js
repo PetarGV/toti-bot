@@ -9,10 +9,11 @@ import { ensureReportsChannel } from './leadership.js';
 
 export async function postMapWatch(client, cfg = leadershipConfig(), mw = mapWatchConfig()) {
   if (!mw.enabled || !cfg.allianceTag) return null;
-  const diff = runMapDiff(cfg.allianceTag, mw);
+  const tags = cfg.allianceTags?.length ? cfg.allianceTags : cfg.allianceTag;
+  const diff = runMapDiff(tags, mw);
   if (!diff) return null;
   const dateLabel = new Date().toLocaleDateString('en-GB', { timeZone: cfg.timezone, weekday: 'short', day: 'numeric', month: 'short' });
-  const text = formatMapWatch({ allianceTag: cfg.allianceTag, diff, dateLabel });
+  const text = formatMapWatch({ allianceTag: tags, diff, dateLabel });
   if (!text) { logger.info('Map watch: nothing to report'); return null; }
   const guild = getPrimaryGuild(client);
   if (!guild) return null;

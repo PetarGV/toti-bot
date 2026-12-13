@@ -136,7 +136,7 @@ const mention = m => `**${m.displayName}**`;
 
 export function formatLeadersReport({
   allianceTag, dateLabel, comparison, noSitter, sitterChannelFound, sitterListEmpty = false, growth, growthBaseDay, mapAgeHours,
-  todo = null,
+  todo = null, showTodo = true,
 }) {
   const parts = [];
   parts.push(`# 📋 ${allianceTag} weekly leaders' report — ${dateLabel}`);
@@ -181,11 +181,12 @@ export function formatLeadersReport({
     if (growth.left.length) parts.push(`**Left ${allianceTag}:** ${growth.left.map(p => p.player).join(', ')}`);
   }
 
-  if (todo) {
+  if (todo && showTodo) {
     parts.push('## 🗓️ Weekly to-do');
     const ch = id => (id ? `<#${id}>` : null);
     if (todo.reserveChannelId) parts.push(`1. ${ch(todo.reserveChannelId)}: remove reservations older than 7 days, or ones nobody acted on.`);
-    parts.push(`2. Waiting without the ${allianceTag} role (${todo.waiting.length}): ${todo.waiting.length ? todo.waiting.map(m => `**${m.displayName}**`).join(', ') : 'nobody ✅'}. Check them in game, then give ${allianceTag} or reply.`);
+    const roles = todo.roleLabel ?? allianceTag;
+    parts.push(`2. Waiting without the ${roles} role (${todo.waiting.length}): ${todo.waiting.length ? todo.waiting.map(m => `**${m.displayName}**`).join(', ') : 'nobody ✅'}. Check them in game, then give ${roles} or reply.`);
     parts.push(`3. Sitters: copy any new sitters members posted in their personal rooms into ${ch(todo.sitterChannelId) ?? 'the sitter list'}.`);
   }
 
@@ -193,9 +194,11 @@ export function formatLeadersReport({
 }
 
 // Members with no alliance role and no leader role (bots excluded).
+// memberRoleName: one role name or a list (any of them counts).
 export function waitingForRole(members, memberRoleName, leaderRoleNames = []) {
   const leaders = new Set(leaderRoleNames);
-  return members.filter(m => !m.bot && !m.roleNames.includes(memberRoleName) && !m.roleNames.some(r => leaders.has(r)))
+  const roles = [].concat(memberRoleName);
+  return members.filter(m => !m.bot && !roles.some(r => m.roleNames.includes(r)) && !m.roleNames.some(r => leaders.has(r)))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 

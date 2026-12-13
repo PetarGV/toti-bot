@@ -13,7 +13,7 @@ export async function handleFarmsCommand(interaction) {
     return interaction.reply({ ephemeral: true, content: `🌾 Not enough map history yet: ${snapshots} daily snapshot(s), need ${days + 1}. The bot saves one per day.` });
   }
   const cfg = leadershipConfig();
-  const excludeTags = [cfg.allianceTag, ...mapWatchConfig().friendlyTags].filter(Boolean);
+  const excludeTags = [...new Set([...(cfg.allianceTags?.length ? cfg.allianceTags : [cfg.allianceTag]), ...mapWatchConfig().friendlyTags].filter(Boolean))];
   const farms = findFarms({ from: { x, y }, inactive, excludeTags, radius, maxPop });
   if (!farms.length) return interaction.reply({ ephemeral: true, content: `🌾 No inactive villages (no growth for ${days} days, ≤${maxPop} pop) within ${radius} fields of (${x}|${y}).` });
   const lines = farms.map(f => `• (${f.x}|${f.y}) **${f.player}**${f.alliance ? ` [${f.alliance}]` : ''} · ${f.population} pop · ${f.distance.toFixed(1)} fields`);
