@@ -10,6 +10,8 @@ import { parseFooter } from '../activity/parse.js';
 import { computeReach, formatDuration } from './reach.js';
 import { parseDefCallEmbed, parseDefSentUpdate } from './parse.js';
 import { getCall, saveCall, findRecentCall, recordResponse } from './store.js';
+import { defUids } from './roles.js';
+import { fetchAllMembers } from '../utils/members.js';
 
 export function defHelperConfig(env = process.env) {
   return {
@@ -47,7 +49,7 @@ export function discordIdsByUid(members, players, linksById = new Map()) {
 
 const fmtCoords = v => `(${v.x}|${v.y})`;
 
-export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings }) {
+export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defOnly = false }) {
   const who = r => {
     const ids = idsByUid.get(r.uid) ?? [];
     return ping && ids.length ? ids.map(id => `<@${id}>`).join(' ') : `**${r.player}**`;
@@ -74,6 +76,7 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings }) {
     head.push(...(cavOnly.length ? take(cavOnly, r => r.cavSec, 'cav') : ['• nobody']));
     if (!inf.length && !cavOnly.length) head.push('Nobody in the alliance can land this in time.');
   }
+  if (defOnly) head.push('-# Only players with the DEF or Hybrid role are counted.');
   head.push('-# ETA = closest village, main def unit speed, no Tournament Square or artefacts (real times are a bit faster).');
   return { text: head.join('\n'), pinged };
 }
@@ -102,17 +105,24 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
 
     const villages = allianceVillages(cfg.allianceTag);
     const owner = ownerAt(parsed.village.x, parsed.village.y);
-    const reach = computeReach({ target: parsed.village, villages, impactAt: parsed.impactAt, serverSpeed: dh.serverSpeed, excludeUids: owner ? [owner.uid] : [] });
     const players = [...new Map(villages.map(v => [v.uid, { uid: v.uid, player: v.player }])).values()];
-    const members = [...message.guild.members.cache.values()].map(m => ({
+    let cache = message.guild.members.cache;
+    try { cache = await fetchAllMembers(message.guild); } catch (err) { logger.warn(`Def call: member fetch failed, using cache: ${err.message}`); }
+    const members = [...cache.values()].map(m => ({
       id: m.id, bot: m.user?.bot ?? false, displayName: memberDisplayName(m), altNames: [m.user?.username, m.user?.globalName].filter(Boolean),
+      roleNames: [...(m.roles?.cache?.values() ?? [])].map(r => r.name),
     }));
     const links = new Map();
     for (const row of prepare('SELECT discord_id, ign FROM user_ign_links').all()) links.set(row.discord_id, [...(links.get(row.discord_id) ?? []), row.ign]);
     const idsByUid = discordIdsByUid(members, players, links);
+    // Only DEF / Hybrid role players count for defence (OFF players are left out).
+    const defenders = defUids(members, players, links);
+    const excluded = new Set(owner ? [owner.uid] : []);
+    if (defenders) for (const p of players) if (!defenders.has(p.uid)) excluded.add(p.uid);
+    const reach = computeReach({ target: parsed.village, villages, impactAt: parsed.impactAt, serverSpeed: dh.serverSpeed, excludeUids: [...excluded] });
 
     const call = { ...parsed, messageId: message.id, channelId: message.channelId, defenderUid: owner?.uid, defender: owner?.player };
-    const { text, pinged } = formatDefCallReply({ call, reach, idsByUid, ping: dh.ping, maxPings: dh.maxPings });
+    const { text, pinged } = formatDefCallReply({ call, reach, idsByUid, ping: dh.ping, maxPings: dh.maxPings, defOnly: !!defenders });
     saveCall(call, reach, pinged);
     const users = [...pinged].flatMap(uid => idsByUid.get(uid) ?? []);
     const chunks = chunkMessage(text);
