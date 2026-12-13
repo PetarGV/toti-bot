@@ -2,8 +2,9 @@
 // can land in time and ping only them; record calls and answers.
 import { logger } from '../utils/logger.js';
 import { prepare } from '../db/client.js';
-import { normalizeNameForMatch, normalizePlayersForMatch, memberDisplayName } from '../utils/memberMapMonitor.js';
-import { matchMemberToAlliancePlayer, chunkMessage } from '../leadership/report.js';
+import { normalizeNameForMatch, memberDisplayName } from '../utils/memberMapMonitor.js';
+import { chunkMessage } from '../leadership/report.js';
+import { matchAllMembers } from '../utils/nameMatch.js';
 import { leadershipConfig } from '../leadership/config.js';
 import { looseName } from '../pushrooms/handler.js';
 import { parseFooter } from '../activity/parse.js';
@@ -37,11 +38,11 @@ function ownerAt(x, y) {
 
 // uid -> [discord ids] from the member cache.
 export function discordIdsByUid(members, players, linksById = new Map()) {
-  const normalized = normalizePlayersForMatch(players);
+  const { byId } = matchAllMembers(members, players, linksById);
   const out = new Map();
   for (const m of members) {
     if (m.bot) continue;
-    const p = matchMemberToAlliancePlayer(m, normalized, linksById.get(m.id) ?? []);
+    const p = byId.get(m.id);
     if (!p) continue;
     const list = out.get(p.uid) ?? [];
     list.push(m.id);

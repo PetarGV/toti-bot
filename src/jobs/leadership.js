@@ -97,6 +97,7 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
   }
   const comparison = compareDiscordToGame({
     members, players, memberRoleName: cfg.memberRoleName, leaderRoleNames: cfg.leaderRoleNames, linksById,
+    matchPool: cfg.allianceTags?.length > 1 ? currentAlliancePlayers(cfg.allianceTags) : players,
     discordExempt: cfg.discordExempt,
   });
 
