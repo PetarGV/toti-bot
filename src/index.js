@@ -35,6 +35,7 @@ import { handleDefFeedMessage } from './defhelper/handler.js';
 import { handleCheckinMessage, handlePlayerMention } from './players/handler.js';
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
+import { handleAllianceRole } from './handlers/allianceRoles.js';
 import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
 
 // Side-effect imports: register renderers with the call registry
@@ -142,6 +143,7 @@ client.on('interactionCreate', async (interaction) => {
 
 client.on(Events.GuildMemberAdd, async (member) => {
   if (isEnabled('leadership')) {
+    handleAllianceRole(null, member).catch(err => logger.error('Alliance role (join) failed:', err));
     handleNewcomerRoom(null, member).catch(err => logger.error('Newcomer room (join) failed:', err));
   }
   if (!isEnabled('onboarding')) return;
@@ -155,6 +157,7 @@ client.on(Events.GuildMemberAdd, async (member) => {
 
 client.on(Events.GuildMemberUpdate, (oldMember, newMember) => {
   if (!isEnabled('leadership')) return;
+  handleAllianceRole(oldMember, newMember).catch(err => logger.error('Alliance role (update) failed:', err));
   handleNewcomerRoom(oldMember, newMember).catch(err => logger.error('Newcomer room (update) failed:', err));
 });
 

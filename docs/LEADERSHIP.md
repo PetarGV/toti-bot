@@ -93,6 +93,16 @@ the same permissions.
 
 Run now: `/leaders rooms`.
 
+## Alliance roles (`ALLIANCE_ROLE_AUTO=true`)
+
+When a member joins, renames, or gets the join role (`JOIN_ROLE_NAME`, e.g.
+Sapphire's `Recruit`) and their nickname or username matches a player of one
+alliance in map.sql (AXE or a `CONFED_TAGS` alliance), the bot gives them that
+alliance's role and removes the join role. It never adds a second alliance
+role, never touches leaders, and skips names that fit players of two
+alliances. The TotiBot role must sit above the alliance roles and the join role
+in the role list.
+
 ## Newcomer rooms (`ROOMS_AUTO_CREATE=true`)
 
 A personal room is created right away when:
