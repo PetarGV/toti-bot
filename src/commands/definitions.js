@@ -57,6 +57,10 @@ const leadersCommand = new SlashCommandBuilder()
       .addIntegerOption(o => o.setName('days').setDescription('Look back this many days (default 7)').setMinValue(1).setMaxValue(60))
   )
   .addSubcommand(s =>
+    s.setName('travco-sync')
+      .setDescription('Fetch Tournament Square levels from Travco now (only you see the result)')
+  )
+  .addSubcommand(s =>
     s.setName('travco-threads')
       .setDescription('Move the Travco posts already in the feed channels into one thread per call')
       .addIntegerOption(o => o.setName('limit').setDescription('Messages to look at per channel (default 100)').setMinValue(1).setMaxValue(100))

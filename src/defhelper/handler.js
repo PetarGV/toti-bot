@@ -13,6 +13,7 @@ import { parseDefCallEmbed, parseDefSentUpdate } from './parse.js';
 import { getCall, saveCall, findRecentCall, recordResponse } from './store.js';
 import { defUids } from './roles.js';
 import { fetchAllMembers } from '../utils/members.js';
+import { tsByCoord } from '../travco/sync.js';
 
 export function defHelperConfig(env = process.env) {
   return {
@@ -21,6 +22,8 @@ export function defHelperConfig(env = process.env) {
     maxPings: Number.parseInt(env.DEF_HELPER_MAX_PINGS ?? '25', 10) || 25,
     serverSpeed: Number.parseFloat(env.TRAVIAN_SPEED ?? '1') || 1,
     timezone: (env.TRAVIAN_TZ ?? 'UTC').trim(),
+    // Tournament Square speeds up the part of a trip beyond this many fields.
+    tsThreshold: Number.parseInt(env.TS_THRESHOLD ?? '20', 10) || 20,
   };
 }
 
@@ -58,7 +61,8 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
     const ids = idsByUid.get(r.uid) ?? [];
     return ping && ids.length ? ids.map(id => `<@${id}>`).join(' ') : `**${r.player}**`;
   };
-  const line = (r, sec, unit) => `${who(r)} ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec)}`;
+  const tsTag = r => (r.tsPct > 100 ? ` · TS ${r.tsPct}%` : '');
+  const line = (r, sec, unit) => `${who(r)} ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec)}${tsTag(r)}`;
   const head = [`🛡️ **Def call ${fmtCoords(call.village)} ${call.village.name || ''}**${call.defender ? ` · ${call.defender}` : ''}${call.needed ? ` · needs ${call.needed.toLocaleString('en-US')}` : ''}`];
   if (call.note) head.push(`📝 ${call.note.replace(/\s+/g, ' ').slice(0, 300)}`);
   const pinged = new Set();
@@ -73,7 +77,7 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
     const budget = { left: maxPings };
     const take = (rows, sec, unit) => rows.map(r => {
       if (budget.left > 0 && (idsByUid.get(r.uid) ?? []).length) { pinged.add(r.uid); budget.left--; return `• ${line(r, sec(r), unit)}`; }
-      return `• **${r.player}** ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec(r))}${(idsByUid.get(r.uid) ?? []).length ? '' : ' (not on Discord)'}`;
+      return `• **${r.player}** ${r.distance.toFixed(1)} fields · ${unit} ${formatDuration(sec(r))}${tsTag(r)}${(idsByUid.get(r.uid) ?? []).length ? '' : ' (not on Discord)'}`;
     });
     head.push(`**Infantry can land (${inf.length})**`);
     head.push(...(inf.length ? take(inf, r => r.infSec, 'inf') : ['• nobody']));
@@ -82,7 +86,7 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
     if (!inf.length && !cavOnly.length) head.push('Nobody in the alliance can land this in time.');
   }
   if (defOnly) head.push('-# Only players with the DEF or Hybrid role are counted.');
-  head.push('-# ETA = closest village, main def unit speed, no Tournament Square or artefacts (real times are a bit faster).');
+  head.push('-# ETA = fastest village, main def unit speed, Tournament Square from Travco where known, no artefacts.');
   return { text: head.join('\n'), pinged };
 }
 
@@ -126,7 +130,9 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
     const defenders = defUids(members, players, links);
     const excluded = new Set(owner ? [owner.uid] : []);
     if (defenders) for (const p of players) if (!defenders.has(p.uid)) excluded.add(p.uid);
-    const reach = computeReach({ target: parsed.village, villages, impactAt: parsed.impactAt, serverSpeed: dh.serverSpeed, excludeUids: [...excluded] });
+    let ts = null;
+    try { ts = tsByCoord(); } catch (err) { logger.warn(`Def call: no Tournament Square data: ${err.message}`); }
+    const reach = computeReach({ target: parsed.village, villages, impactAt: parsed.impactAt, serverSpeed: dh.serverSpeed, excludeUids: [...excluded], tsByCoord: ts, tsThreshold: dh.tsThreshold });
 
     const call = { ...parsed, messageId: message.id, channelId: message.channelId, defenderUid: owner?.uid, defender: owner?.player };
     const { text, pinged } = formatDefCallReply({ call, reach, idsByUid, ping: dh.ping, maxPings: dh.maxPings, defOnly: !!defenders });

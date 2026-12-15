@@ -235,3 +235,18 @@ Messages, Create Public Threads, Send Messages in Threads, Read Message
 History. Without them it leaves the posts where they are and logs what's
 missing. For members to chat in the threads, allow their role "Send
 Messages in Threads" in those channels (plain "Send Messages" can stay off).
+
+## Tournament Square from Travco
+
+The def call helper counts each village's Tournament Square, read from
+Travco's village export (`ts_percentage`: 100 = none, +20% per level). The
+part of a trip beyond `TS_THRESHOLD` fields (default 20) is sped up, and each
+player is listed from their fastest village. Lines with a TS show `TS 300%`.
+
+- Set the Travco login as Fly secrets (never in fly.toml):
+  `fly secrets set TRAVCO_USERNAME=... TRAVCO_PASSWORD=...`, and
+  `TRAVCO_GROUP` (fly.toml, `axe-vikings`).
+- The bot syncs on startup when its data is over a day old, and after each
+  daily map fetch. `/leaders travco-sync` fetches now (reply only you see).
+- Data is kept in `travco_villages` (per village, hidden; nothing is posted).
+  Only villages whose owners keep Travco updated have a TS value.

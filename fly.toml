@@ -25,6 +25,7 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   JOIN_ROLE_NAME = "Recruit"    # Sapphire's join role; removed once the alliance role is given
   ROOMS_AUTO_CREATE = "true"   # rooms for newcomers (AXE role given or name matches AXE) + Saturday upkeep
   TRAVCO_THREAD_CHANNELS = "def-call,static-def,push-req,incoming"   # Travco posts here move into one thread per call
+  TRAVCO_GROUP = "axe-vikings"   # Travco alliance group; Tournament Square levels synced daily (needs TRAVCO_USERNAME/TRAVCO_PASSWORD secrets)
   PUSH_FEED_CHANNEL_NAME = "push-req"   # Travco "resource push" + "resources sent" feed
   FRIENDLY_TAGS = "AA"   # never flagged by map watch or /farms (AXE and CONFED_TAGS never are); CZ-SK and RoR are no longer allies (Dec 13)
   ALLIANCE_CORE = "43|20"          # player cards: distance to core

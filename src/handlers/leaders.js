@@ -3,6 +3,7 @@ import { runActivityReport } from '../jobs/activity.js';
 import { callStats } from '../defhelper/store.js';
 import { logger } from '../utils/logger.js';
 import { backfillTravcoThreads } from '../travcothreads/handler.js';
+import { syncTravco } from '../travco/sync.js';
 
 export async function handleLeadersCommand(interaction) {
   const sub = interaction.options.getSubcommand();
@@ -24,6 +25,10 @@ export async function handleLeadersCommand(interaction) {
       if (!rows.length) return interaction.editReply({ content: `No def calls recorded in the last ${days} days.` });
       const lines = rows.slice(0, 25).map(r => `• <t:${r.created_at}:d> (${r.x}|${r.y}) ${r.village ?? ''} · could land ${r.could} · pinged ${r.pinged} · answered ${r.answered}${r.needed ? ` · ${Number(r.sent_total).toLocaleString('en-US')}/${Number(r.needed).toLocaleString('en-US')}` : ''}`);
       return interaction.editReply({ content: `🛡️ **Def calls, last ${days} days (${rows.length})**\n${lines.join('\n')}`.slice(0, 1990) });
+    }
+    if (sub === 'travco-sync') {
+      const { villages, withTs } = await syncTravco();
+      return interaction.editReply({ content: `✅ Travco: ${villages} villages read, ${withTs} with a Tournament Square. Def call times use them now.` });
     }
     if (sub === 'travco-threads') {
       const results = await backfillTravcoThreads(interaction.guild, { limit: interaction.options.getInteger('limit') ?? 100 });
