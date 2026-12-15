@@ -7,7 +7,6 @@ import { logger } from '../utils/logger.js';
 import { fetchAllMembers } from '../utils/members.js';
 import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo, ensureHistoryTable, dayString } from '../leadership/history.js';
-import { chunkMessage } from '../leadership/report.js';
 import { matchAllMembers } from '../utils/nameMatch.js';
 import { normalizeNameForMatch, normalizePlayersForMatch } from '../utils/memberMapMonitor.js';
 import { leaderboard } from '../pushrooms/store.js';
@@ -16,8 +15,8 @@ import { buildScorecard, formatActivityReport } from '../activity/scorecard.js';
 import { ensureReportsChannel, plainMember } from './leadership.js';
 import { saveWeeklyRanks, pickBadges, saveBadges } from '../players/tracking.js';
 import { postWeeklySummaries } from '../players/handler.js';
+import { postReportThread, starterText, dayLabel } from '../leadership/reportThread.js';
 
-const NO_PINGS = { parse: [] };
 
 // Resolves Discord ids and free-text names to alliance player uids.
 export function makeResolver(players, members, linksById = new Map(), matchPool = players) {
@@ -114,13 +113,16 @@ export async function runActivityReport(client, cfg = leadershipConfig(), { save
   if (!guild) throw new Error('Bot is not in a server.');
   const channel = await ensureReportsChannel(guild, cfg);
   let first = null;
+  const texts = [];
+  const done = [];
   for (const unit of unitConfigs(cfg)) {
     if (!unit.primary && currentAlliancePlayers(unit.allianceTag).length === 0) {
       logger.warn(`Activity scorecard: no ${unit.allianceTag} players in the map data, skipped`);
       continue;
     }
     const { text, scorecard, week } = await buildActivityReport(guild, unit);
-    for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: NO_PINGS });
+    texts.push(text);
+    done.push(unit.allianceTag);
     if (save) {
       saveWeeklyStatus(week, scorecard.rows);
       saveWeeklyRanks(week, scorecard.rows);
@@ -132,7 +134,15 @@ export async function runActivityReport(client, cfg = leadershipConfig(), { save
     }
     first ??= scorecard;
   }
-  return { channel, scorecard: first };
+  // One thread per run with every alliance's scorecard; the channel only
+  // gets the starter line.
+  const day = dayLabel(cfg.timezone);
+  const thread = await postReportThread(channel, {
+    threadName: `Activity scorecard ${day}`,
+    starter: starterText('📊 Weekly activity scorecard', { day, note: done.join(' + ') }),
+    texts,
+  });
+  return { channel: thread ?? channel, scorecard: first };
 }
 
 export function startActivityJob(client, cfg = leadershipConfig()) {

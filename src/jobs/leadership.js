@@ -12,15 +12,15 @@ import { leadershipConfig, unitConfigs } from '../leadership/config.js';
 import { currentAlliancePlayers, snapshotDaysAgo } from '../leadership/history.js';
 import {
   compareDiscordToGame, parseSitterOwners, playersWithoutSitter, growthSince,
-  formatLeadersReport, chunkMessage, memberDisplayName, waitingForRole,
+  formatLeadersReport, memberDisplayName, waitingForRole,
 } from '../leadership/report.js';
 import {
   planRoomUpkeep, roomNameFor, formatRoomsReport,
   isRoomsCategoryName, isAnyRoomsCategoryName, pickRoomsCategory, nextRoomsCategoryName, CATEGORY_CHANNEL_LIMIT,
 } from '../leadership/rooms.js';
 import { matchMemberToPlayer } from '../utils/memberMapMonitor.js';
+import { postReportThread, starterText, dayLabel } from '../leadership/reportThread.js';
 
-const NO_PINGS = { parse: [] };
 
 function findTextChannel(guild, name) {
   return guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === name) ?? null;
@@ -134,26 +134,32 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
   });
 }
 
-async function send(channel, text) {
-  for (const chunk of chunkMessage(text)) {
-    await channel.send({ content: chunk, allowedMentions: NO_PINGS });
-  }
-}
+// Tags of the alliances that got a report, for the starter line ("AXE + LGN").
+const tagsNote = units => units.map(u => u.allianceTag).filter(Boolean).join(' + ');
 
+// One thread per run ("Leaders report 20.12.2026") with every alliance's
+// report in it; the channel only gets the starter line. Returns the thread.
 export async function runLeadersReport(client, cfg = leadershipConfig()) {
   const guild = getPrimaryGuild(client);
   if (!guild) throw new Error('Bot is not in a server.');
   const channel = await ensureReportsChannel(guild, cfg);
   // One report per alliance of the confederation (AXE, then LGN, ...).
+  const texts = [];
+  const done = [];
   for (const unit of unitConfigs(cfg)) {
     if (!unit.primary && currentAlliancePlayers(unit.allianceTag).length === 0) {
       logger.warn(`Leaders report: no ${unit.allianceTag} players in the map data, skipped`);
       continue;
     }
-    const text = await buildLeadersReportText(guild, unit);
-    await send(channel, text);
+    texts.push(await buildLeadersReportText(guild, unit));
+    done.push(unit);
   }
-  return channel;
+  const day = dayLabel(cfg.timezone);
+  return postReportThread(channel, {
+    threadName: `Leaders report ${day}`,
+    starter: starterText("📋 Weekly leaders' report", { day, note: tagsNote(done) }),
+    texts,
+  });
 }
 
 // Case-, emoji- and symbol-insensitive ("🏠 PERSONAL ROOMS" matches "Personal rooms").
@@ -298,6 +304,8 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
   const fetched = await fetchAllMembers(guild);
   const members = [...fetched.values()].map(plainMember);
   const results = [];
+  const texts = [];
+  const done = [];
   for (const unit of unitConfigs(cfg)) {
     if (!unit.roomsCategoryName) continue;
     if (!findRoomsCategories(guild, unit).length) {
@@ -305,9 +313,18 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
       logger.warn(`Rooms upkeep: no "${unit.roomsCategoryName}" category for ${unit.allianceTag}, skipped`);
       continue;
     }
-    results.push(await runUnitRoomsUpkeep(guild, unit, members));
+    const r = await runUnitRoomsUpkeep(guild, unit, members);
+    results.push(r);
+    texts.push(r.text);
+    done.push(unit);
   }
-  return results[0] ?? { created: [], sorted: false, plan: null };
+  const day = dayLabel(cfg.timezone);
+  const thread = await postReportThread(await ensureReportsChannel(guild, cfg), {
+    threadName: `Rooms check ${day}`,
+    starter: starterText('🏠 Personal rooms check', { day, note: tagsNote(done) }),
+    texts,
+  });
+  return { ...(results[0] ?? { created: [], sorted: false, plan: null }), thread };
 }
 
 async function runUnitRoomsUpkeep(guild, cfg, allMembers) {
@@ -338,9 +355,8 @@ async function runUnitRoomsUpkeep(guild, cfg, allMembers) {
   plan = planRoomUpkeep({ channels: rooms(), ...planArgs });
   const { sorted, sortError } = plan.hidden.length ? { sorted: false, sortError: null } : await sortAllRooms(guild, findRoomsCategories(guild, cfg));
 
-  const channel = await ensureReportsChannel(guild, cfg);
-  await send(channel, formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate, allianceTag: (cfg.allianceTags?.length ?? 0) > 1 ? cfg.allianceTag : '' }));
-  return { created, sorted, plan };
+  const text = formatRoomsReport({ dateLabel: dateLabel(cfg), plan, created, sorted, sortError, autoCreate: cfg.roomsAutoCreate, allianceTag: (cfg.allianceTags?.length ?? 0) > 1 ? cfg.allianceTag : '' });
+  return { created, sorted, plan, text };
 }
 
 export function startLeadershipJobs(client, cfg = leadershipConfig()) {

@@ -14,9 +14,9 @@ export async function handleLeadersCommand(interaction) {
       return interaction.editReply({ content: `✅ Leaders' report posted in <#${channel.id}>.` });
     }
     if (sub === 'rooms') {
-      const { created, sorted, plan } = await runRoomsUpkeep(interaction.client);
+      const { created, sorted, plan, thread } = await runRoomsUpkeep(interaction.client);
       return interaction.editReply({
-        content: `✅ Rooms checked: ${created.length} created, ${plan.missing.length} without a room, ${plan.ownerless.length} ownerless${sorted ? ', re-sorted' : ''}. Details in the reports channel.`,
+        content: `✅ Rooms checked: ${created.length} created, ${plan?.missing.length ?? 0} without a room, ${plan?.ownerless.length ?? 0} ownerless${sorted ? ', re-sorted' : ''}. Details in ${thread ? `<#${thread.id}>` : 'the reports channel'}.`,
       });
     }
     if (sub === 'defcalls') {

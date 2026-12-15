@@ -2,7 +2,7 @@
 import { getPrimaryGuild } from '../utils/guild.js';
 import { logger } from '../utils/logger.js';
 import { leadershipConfig } from '../leadership/config.js';
-import { chunkMessage } from '../leadership/report.js';
+import { dailyMapThread } from '../leadership/reportThread.js';
 import { mapWatchConfig, runMapDiff, formatMapWatch } from '../mapwatch/watch.js';
 import { mapFetchHooks } from './mapFetch.js';
 import { ensureReportsChannel } from './leadership.js';
@@ -18,7 +18,7 @@ export async function postMapWatch(client, cfg = leadershipConfig(), mw = mapWat
   const guild = getPrimaryGuild(client);
   if (!guild) return null;
   const channel = await ensureReportsChannel(guild, cfg);
-  for (const chunk of chunkMessage(text)) await channel.send({ content: chunk, allowedMentions: { parse: [] } });
+  await dailyMapThread(channel, cfg, text);
   return diff;
 }
 
