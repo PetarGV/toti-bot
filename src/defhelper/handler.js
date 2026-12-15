@@ -86,7 +86,9 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
   return { text: head.join('\n'), pinged };
 }
 
-export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh = defHelperConfig()) {
+// opts.relay: promise of the Travco-threads move ({ thread, repost }); when the
+// call was moved into a thread, the reply goes there instead of the channel.
+export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh = defHelperConfig(), opts = {}) {
   if (!dh.enabled || !message?.guild || (!message.author?.bot && !message.webhookId)) return;
   if (!message.channel?.name || looseName(message.channel.name) !== looseName(cfg.defFeedChannelName)) return;
 
@@ -130,10 +132,14 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
     const { text, pinged } = formatDefCallReply({ call, reach, idsByUid, ping: dh.ping, maxPings: dh.maxPings, defOnly: !!defenders });
     saveCall(call, reach, pinged);
     const users = [...pinged].flatMap(uid => idsByUid.get(uid) ?? []);
+    const moved = opts.relay ? await opts.relay : null;
     const chunks = chunkMessage(text);
     for (let i = 0; i < chunks.length; i++) {
       const payload = { content: chunks[i], allowedMentions: { users } };
-      if (i === 0) await message.reply(payload).catch(() => message.channel.send(payload));
+      if (moved?.thread) {
+        if (i === 0 && moved.repost) await moved.repost.reply(payload).catch(() => moved.thread.send(payload));
+        else await moved.thread.send(payload);
+      } else if (i === 0) await message.reply(payload).catch(() => message.channel.send(payload));
       else await message.channel.send(payload);
     }
   }

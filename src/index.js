@@ -37,6 +37,7 @@ import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
 import { handleAllianceRole } from './handlers/allianceRoles.js';
 import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
+import { relayTravcoMessage } from './travcothreads/handler.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -180,10 +181,17 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   }
 });
 
+// Travco posts move into one thread per call (feature 'travcothreads').
+function relayTravco(message) {
+  if (!isEnabled('travcothreads')) return null;
+  return relayTravcoMessage(message);
+}
+
 function ingestActivity(message) {
+  const relay = relayTravco(message);
   if (!isEnabled('leadership')) return;
   try { ingestFeedMessage(message); } catch (err) { logger.error('Activity feed ingest failed:', err); }
-  handleDefFeedMessage(message).catch(err => logger.error('Def call helper failed:', err));
+  handleDefFeedMessage(message, undefined, undefined, { relay }).catch(err => logger.error('Def call helper failed:', err));
   handleCheckinMessage(message).catch(err => logger.error('Check-in save failed:', err));
 }
 
@@ -205,7 +213,7 @@ client.on(Events.MessageCreate, async (message) => {
 });
 
 client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
-  if (!isEnabled('pushrooms') && !isEnabled('leadership')) return;
+  if (!isEnabled('pushrooms') && !isEnabled('leadership') && !isEnabled('travcothreads')) return;
   try {
     const msg = newMessage.partial ? await newMessage.fetch() : newMessage;
     ingestActivity(msg);

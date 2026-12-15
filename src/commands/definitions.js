@@ -55,6 +55,11 @@ const leadersCommand = new SlashCommandBuilder()
     s.setName('defcalls')
       .setDescription('Recent def calls: who could land, who was pinged, who answered')
       .addIntegerOption(o => o.setName('days').setDescription('Look back this many days (default 7)').setMinValue(1).setMaxValue(60))
+  )
+  .addSubcommand(s =>
+    s.setName('travco-threads')
+      .setDescription('Move the Travco posts already in the feed channels into one thread per call')
+      .addIntegerOption(o => o.setName('limit').setDescription('Messages to look at per channel (default 100)').setMinValue(1).setMaxValue(100))
   );
 
 const playerCommand = new SlashCommandBuilder()

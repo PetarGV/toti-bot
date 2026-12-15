@@ -2,6 +2,7 @@ import { runLeadersReport, runRoomsUpkeep } from '../jobs/leadership.js';
 import { runActivityReport } from '../jobs/activity.js';
 import { callStats } from '../defhelper/store.js';
 import { logger } from '../utils/logger.js';
+import { backfillTravcoThreads } from '../travcothreads/handler.js';
 
 export async function handleLeadersCommand(interaction) {
   const sub = interaction.options.getSubcommand();
@@ -23,6 +24,14 @@ export async function handleLeadersCommand(interaction) {
       if (!rows.length) return interaction.editReply({ content: `No def calls recorded in the last ${days} days.` });
       const lines = rows.slice(0, 25).map(r => `• <t:${r.created_at}:d> (${r.x}|${r.y}) ${r.village ?? ''} · could land ${r.could} · pinged ${r.pinged} · answered ${r.answered}${r.needed ? ` · ${Number(r.sent_total).toLocaleString('en-US')}/${Number(r.needed).toLocaleString('en-US')}` : ''}`);
       return interaction.editReply({ content: `🛡️ **Def calls, last ${days} days (${rows.length})**\n${lines.join('\n')}`.slice(0, 1990) });
+    }
+    if (sub === 'travco-threads') {
+      const results = await backfillTravcoThreads(interaction.guild, { limit: interaction.options.getInteger('limit') ?? 100 });
+      if (!results.length) return interaction.editReply({ content: 'No Travco feed channels found (TRAVCO_THREAD_CHANNELS).' });
+      const lines = results.map(r => r.missing.length
+        ? `• <#${r.channel.id}>: skipped, TotiBot is missing ${r.missing.join(', ')}`
+        : `• <#${r.channel.id}>: moved ${r.moved} Travco post${r.moved === 1 ? '' : 's'}`);
+      return interaction.editReply({ content: `🧵 **Travco threads**\n${lines.join('\n')}` });
     }
     if (sub === 'activity') {
       const { channel, scorecard } = await runActivityReport(interaction.client);
