@@ -141,6 +141,7 @@ export async function runActivityReport(client, cfg = leadershipConfig(), { save
     threadName: `Activity scorecard ${day}`,
     starter: starterText('📊 Weekly activity scorecard', { day, note: done.join(' + ') }),
     texts,
+    leaderRoleNames: cfg.leaderRoleNames,
   });
   return { channel: thread ?? channel, scorecard: first };
 }
