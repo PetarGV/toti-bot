@@ -227,6 +227,10 @@ of calls and everything about one call sits together.
   so its pings land there.
 - Threads auto-archive after `TRAVCO_THREAD_ARCHIVE_MINUTES` (default 4320 =
   3 days) without activity; a new update reopens them.
+- Everyone who can land a def call in time (DEF/Hybrid, on Discord) is added
+  to its thread, so it shows in their sidebar; the ones within the ping limit
+  are pinged as before, the rest are added silently. Others open the thread
+  from its starter line to join.
 - `/leaders travco-threads [limit]` moves the Travco posts already in the
   channels (last 100 each, oldest first) and TotiBot's replies to them.
 

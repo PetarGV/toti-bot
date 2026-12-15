@@ -56,6 +56,11 @@ export function discordIdsByUid(members, players, linksById = new Map()) {
 
 const fmtCoords = v => `(${v.x}|${v.y})`;
 
+// Discord ids of members whose players can land in time.
+export function reachableIds(reach, idsByUid) {
+  return [...new Set(reach.filter(r => r.landsInf || r.landsCav).flatMap(r => idsByUid.get(r.uid) ?? []))];
+}
+
 export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defOnly = false }) {
   const who = r => {
     const ids = idsByUid.get(r.uid) ?? [];
@@ -139,6 +144,13 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
     saveCall(call, reach, pinged);
     const users = [...pinged].flatMap(uid => idsByUid.get(uid) ?? []);
     const moved = opts.relay ? await opts.relay : null;
+    // Everyone who can land in time joins the call's thread (it shows in
+    // their sidebar), also past the ping limit. Adding doesn't ping.
+    if (moved?.thread) {
+      for (const id of reachableIds(reach, idsByUid)) {
+        if (!users.includes(id)) await moved.thread.members.add(id).catch(err => logger.warn(`Def call: couldn't add ${id} to thread: ${err.message}`));
+      }
+    }
     const chunks = chunkMessage(text);
     for (let i = 0; i < chunks.length; i++) {
       const payload = { content: chunks[i], allowedMentions: { users } };
