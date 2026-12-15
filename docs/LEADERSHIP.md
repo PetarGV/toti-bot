@@ -34,6 +34,24 @@ Posted in `#leadership-reports`. If that channel doesn't exist, the bot creates
 it next to `#leadership`, in the same category, with that category's
 (leaders-only) permissions.
 
+**Threads**: every report goes into a thread, so the channel stays readable.
+The channel gets one short starter line ("📋 Weekly leaders' report ·
+20.12.2026 · AXE + LGN, details in the thread 👇") and the full text of every
+alliance of the confederation goes into the thread under it:
+
+| Report | Thread name |
+| --- | --- |
+| Weekly leaders' report (Sun) | `Leaders report DD.MM.YYYY` |
+| Activity scorecard (Sun) | `Activity scorecard DD.MM.YYYY` |
+| Personal rooms check (Sat, `/leaders rooms`) | `Rooms check DD.MM.YYYY` |
+| Map watch + no-growth alerts (daily, after the map fetch) | `Map check DD.MM.YYYY` (one per day, shared) |
+
+A run on a day that already has its thread (e.g. a manual `/leaders report`)
+posts into that thread instead of adding a second starter. The bot needs
+**Create Public Threads** and **Send Messages in Threads** in
+`#leadership-reports`; without them it posts in the channel as before and logs
+what is missing.
+
 Sections:
 
 - **In the alliance in game but not on Discord**: alliance players in map.sql
@@ -183,7 +201,8 @@ The card also shows (all filled automatically unless noted):
 View Channels, Send Messages, Embed Links, Read Message History, Manage
 Messages, Manage Channels, Manage Roles. No Administrator. The bot's role also
 needs View on the Admin category (for `#leadership`, `#sitter-list`,
-`#leadership-reports`) and on the personal-rooms category.
+`#leadership-reports`, plus Create Public Threads and Send Messages in Threads
+there for the report threads) and on the personal-rooms category.
 
 Invite URL (replace `CLIENT_ID`):
 

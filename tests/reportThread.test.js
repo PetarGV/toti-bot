@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ChannelType } from 'discord.js';
+import { postReportThread, starterText, dayLabel } from '../src/leadership/reportThread.js';
+
+function fakeChannel({ canThread = true } = {}) {
+  const sent = [];
+  const threads = [];
+  const channel = {
+    name: 'leadership-reports',
+    type: ChannelType.GuildText,
+    client: { user: { id: 'bot' } },
+    guild: { members: { me: {} } },
+    permissionsFor: () => ({ has: () => canThread }),
+    threads: {
+      cache: { find: fn => threads.find(fn) },
+      fetchActive: async () => ({ threads: { find: fn => threads.find(fn) } }),
+      fetchArchived: async () => ({ threads: { find: () => null } }),
+    },
+    send: async ({ content }) => {
+      sent.push(content);
+      return {
+        startThread: async ({ name }) => {
+          const t = { name, ownerId: 'bot', archived: false, sent: [], send: async ({ content: c }) => { t.sent.push(c); } };
+          threads.push(t);
+          return t;
+        },
+      };
+    },
+  };
+  return { channel, sent, threads };
+}
+
+test('report goes into a thread; the channel only gets the starter', async () => {
+  const { channel, sent, threads } = fakeChannel();
+  const dest = await postReportThread(channel, { threadName: 'Leaders report 20.12.2026', starter: 'start', texts: ['# AXE', '# LGN'] });
+  assert.deepEqual(sent, ['start']);
+  assert.equal(threads.length, 1);
+  assert.equal(dest, threads[0]);
+  assert.deepEqual(threads[0].sent, ['# AXE', '# LGN']);
+});
+
+test('a second post with the same thread name reuses the thread, no new starter', async () => {
+  const { channel, sent, threads } = fakeChannel();
+  await postReportThread(channel, { threadName: 'Map check 15.12.2026', starter: 'start', texts: 'map watch' });
+  await postReportThread(channel, { threadName: 'Map check 15.12.2026', starter: 'start', texts: 'no growth' });
+  assert.deepEqual(sent, ['start']);
+  assert.deepEqual(threads[0].sent, ['map watch', 'no growth']);
+});
+
+test('without thread permissions the report still goes into the channel', async () => {
+  const { channel, sent, threads } = fakeChannel({ canThread: false });
+  await postReportThread(channel, { threadName: 'x', starter: 'start', texts: 'report' });
+  assert.deepEqual(sent, ['report']);
+  assert.equal(threads.length, 0);
+});
+
+test('nothing to post posts nothing', async () => {
+  const { channel, sent } = fakeChannel();
+  assert.equal(await postReportThread(channel, { threadName: 'x', starter: 's', texts: [] }), null);
+  assert.equal(sent.length, 0);
+});
+
+test('starter line and day label', () => {
+  assert.equal(dayLabel('Europe/Sofia', new Date('2026-12-20T16:00:00Z')), '20.12.2026');
+  assert.equal(starterText("📋 Weekly leaders' report", { day: '20.12.2026', note: 'AXE + LGN' }), "**📋 Weekly leaders' report · 20.12.2026** · AXE + LGN\nDetails in the thread 👇");
+});
