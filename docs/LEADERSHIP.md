@@ -207,3 +207,31 @@ on startup. Then, in Discord:
   URL from the old round wins over `TRAVIAN_SERVER_URL`)
 - `/admin reset-round` then `/admin fetch-map`
 - `/leaders report` to check the output
+
+## Travco threads (feature `travcothreads`)
+
+Every Travco call gets its own thread, so the feed channels stay a clean list
+of calls and everything about one call sits together.
+
+- When Travco posts a new call in a feed channel (`TRAVCO_THREAD_CHANNELS`,
+  default `def-call,static-def,push-req,incoming`), TotiBot posts a one-line
+  starter in the channel, opens a thread on it named after the village
+  (e.g. `🛡️ 43|20 Natars`), reposts Travco's message inside and deletes the
+  original. Link buttons are kept; Travco's pings are not repeated.
+- Follow-ups for the same village ("Update troops sent", "resources sent",
+  in-between updates...) go into the same thread, and the starter line shows
+  the latest total and how many updates came in. A repeat call for a village
+  joins its thread while the thread had activity in the last
+  `TRAVCO_THREAD_REUSE_HOURS` (default 48); after that a new thread opens.
+- The def call helper's "who can land in time" reply goes into the thread,
+  so its pings land there.
+- Threads auto-archive after `TRAVCO_THREAD_ARCHIVE_MINUTES` (default 4320 =
+  3 days) without activity; a new update reopens them.
+- `/leaders travco-threads [limit]` moves the Travco posts already in the
+  channels (last 100 each, oldest first) and TotiBot's replies to them.
+
+TotiBot needs, in each feed channel: View Channel, Send Messages, Manage
+Messages, Create Public Threads, Send Messages in Threads, Read Message
+History. Without them it leaves the posts where they are and logs what's
+missing. For members to chat in the threads, allow their role "Send
+Messages in Threads" in those channels (plain "Send Messages" can stay off).
