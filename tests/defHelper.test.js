@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapDistance, computeReach, formatDuration } from '../src/defhelper/reach.js';
 import { parseImpact, parseDefCallEmbed, parseDefSentUpdate, zonedToUnix } from '../src/defhelper/parse.js';
-import { formatDefCallReply } from '../src/defhelper/handler.js';
+import { formatDefCallReply, reachableIds } from '../src/defhelper/handler.js';
 import { setupTestDb } from './helpers/testDb.js';
 import { saveCall, findRecentCall, recordResponse, callStats } from '../src/defhelper/store.js';
 
@@ -97,4 +97,10 @@ test('def calls and answers are stored for analytics', async () => {
   recordResponse({ messageId: 'r1', callId: 'call1', name: 'A', nameKey: 'a', amount: 400, total: 400 });
   const [s] = callStats(0);
   assert.deepEqual([s.could, s.pinged, s.answered, s.sent_total], [1, 1, 1, 400]);
+});
+
+test('reachableIds lists members who can land in time', () => {
+  const reach = [{ uid: 1, landsInf: true }, { uid: 2, landsInf: false, landsCav: true }, { uid: 3, landsInf: false, landsCav: false }, { uid: 4, landsInf: true }];
+  const ids = new Map([[1, ['a']], [2, ['b', 'c']], [3, ['d']]]);
+  assert.deepEqual(reachableIds(reach, ids), ['a', 'b', 'c']);
 });
