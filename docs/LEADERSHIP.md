@@ -46,6 +46,10 @@ alliance of the confederation goes into the thread under it:
 | Personal rooms check (Sat, `/leaders rooms`) | `Rooms check DD.MM.YYYY` |
 | Map watch + no-growth alerts (daily, after the map fetch) | `Map check DD.MM.YYYY` (one per day, shared) |
 
+The leaders (members with a `LEADER_ROLE_NAMES` role) are added to every
+report thread, so it shows in their sidebar; adding doesn't ping them. On
+startup the bot also adds them to its report threads that are still open.
+
 A run on a day that already has its thread (e.g. a manual `/leaders report`)
 posts into that thread instead of adding a second starter. The bot needs
 **Create Public Threads** and **Send Messages in Threads** in

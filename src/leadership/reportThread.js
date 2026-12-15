@@ -4,6 +4,7 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { chunkMessage } from './report.js';
+import { fetchAllMembers } from '../utils/members.js';
 
 const NO_PINGS = { parse: [] };
 // A week, so a Sunday report stays open until the next one.
@@ -48,12 +49,54 @@ async function findOwnThread(channel, name) {
   }
 }
 
+// Discord only shows a thread in someone's sidebar once they are in it, and a
+// thread the bot starts has only the bot in it. So the leaders (members with
+// one of LEADER_ROLE_NAMES) are added to every report thread. Adding a member
+// doesn't ping them.
+export async function leaderIds(guild, roleNames = []) {
+  const names = new Set(roleNames.map(n => n.toLowerCase()));
+  if (!guild || !names.size) return [];
+  const members = await fetchAllMembers(guild);
+  return [...members.values()]
+    .filter(m => !m.user?.bot && m.roles.cache.some(r => names.has(r.name.toLowerCase())))
+    .map(m => m.id);
+}
+
+export async function addLeaders(thread, ids) {
+  if (!thread?.members || !ids.length) return 0;
+  let inThread;
+  try {
+    inThread = new Set((await thread.members.fetch()).keys());
+  } catch {
+    inThread = new Set();
+  }
+  let added = 0;
+  for (const id of ids) {
+    if (inThread.has(id)) continue;
+    try {
+      await thread.members.add(id);
+      added++;
+    } catch (err) {
+      logger.warn(`Couldn't add ${id} to report thread "${thread.name}": ${err.message}`);
+    }
+  }
+  return added;
+}
+
+async function addLeadersSafe(thread, channel, leaderRoleNames) {
+  try {
+    await addLeaders(thread, await leaderIds(channel.guild, leaderRoleNames));
+  } catch (err) {
+    logger.warn(`Couldn't add leaders to report thread "${thread.name}": ${err.message}`);
+  }
+}
+
 // texts: one or more report texts (each is split into <2000-char messages).
 // starter: the short line posted in the channel when the thread is new.
 // Returns the thread, or the channel when threads aren't possible (missing
 // permissions): then the report goes into the channel as before, so nothing
 // is lost, and the log says what to fix.
-export async function postReportThread(channel, { threadName, starter, texts, reuse = true }) {
+export async function postReportThread(channel, { threadName, starter, texts, reuse = true, leaderRoleNames = [] }) {
   const chunks = [].concat(texts).filter(Boolean).flatMap(t => chunkMessage(t));
   if (!chunks.length) return null;
 
@@ -74,6 +117,7 @@ export async function postReportThread(channel, { threadName, starter, texts, re
   } else {
     logger.warn(`Report "${threadName}" posted in #${channel.name} without a thread: TotiBot is missing ${missing.join(', ')}`);
   }
+  if (target) await addLeadersSafe(target, channel, leaderRoleNames);
   const dest = target ?? channel;
   for (const chunk of chunks) await dest.send({ content: chunk, allowedMentions: NO_PINGS });
   return dest;
@@ -88,5 +132,21 @@ export function dailyMapThread(channel, cfg, texts) {
     threadName: `Map check ${day}`,
     starter: starterText('🗺️ Daily map check', { day, note: tags }),
     texts,
+    leaderRoleNames: cfg.leaderRoleNames,
   });
+}
+
+// On startup: put the leaders into the bot's open report threads (threads
+// that existed before this feature, or leaders who got the role later).
+export async function syncLeadersIntoReportThreads(channel, cfg) {
+  const ids = await leaderIds(channel.guild, cfg.leaderRoleNames);
+  if (!ids.length) return 0;
+  const active = await channel.threads.fetchActive();
+  let added = 0;
+  for (const thread of active.threads.values()) {
+    if (thread.parentId !== channel.id || thread.ownerId !== channel.client.user?.id) continue;
+    added += await addLeaders(thread, ids);
+  }
+  if (added) logger.info(`Added leaders to report threads in #${channel.name} (${added} adds)`);
+  return added;
 }

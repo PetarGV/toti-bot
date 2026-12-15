@@ -65,3 +65,25 @@ test('starter line and day label', () => {
   assert.equal(dayLabel('Europe/Sofia', new Date('2026-12-20T16:00:00Z')), '20.12.2026');
   assert.equal(starterText("📋 Weekly leaders' report", { day: '20.12.2026', note: 'AXE + LGN' }), "**📋 Weekly leaders' report · 20.12.2026** · AXE + LGN\nDetails in the thread 👇");
 });
+
+test('leaders are added to a new report thread, without the ones already in it', async () => {
+  const { channel, threads } = fakeChannel();
+  const role = name => ({ name });
+  const member = (id, roles, bot = false) => [id, { id, user: { bot }, roles: { cache: { some: fn => roles.map(role).some(fn) } } }];
+  const all = new Map([member('a', ['Leader']), member('b', ['Founder']), member('c', ['AXE']), member('bot2', ['Leader'], true)]);
+  channel.guild = { id: 'g', members: { me: {}, cache: all, fetch: async () => all } };
+  const origSend = channel.send;
+  channel.send = async args => {
+    const msg = await origSend(args);
+    const start = msg.startThread;
+    msg.startThread = async opts => {
+      const t = await start(opts);
+      t.added = [];
+      t.members = { fetch: async () => new Map([['bot', {}], ['b', {}]]), add: async id => { t.added.push(id); } };
+      return t;
+    };
+    return msg;
+  };
+  await postReportThread(channel, { threadName: 'Leaders report 20.12.2026', starter: 's', texts: 'r', leaderRoleNames: ['Founder', 'Leader'] });
+  assert.deepEqual(threads[0].added, ['a']);
+});

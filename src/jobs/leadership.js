@@ -159,6 +159,7 @@ export async function runLeadersReport(client, cfg = leadershipConfig()) {
     threadName: `Leaders report ${day}`,
     starter: starterText("📋 Weekly leaders' report", { day, note: tagsNote(done) }),
     texts,
+    leaderRoleNames: cfg.leaderRoleNames,
   });
 }
 
@@ -323,6 +324,7 @@ export async function runRoomsUpkeep(client, cfg = leadershipConfig()) {
     threadName: `Rooms check ${day}`,
     starter: starterText('🏠 Personal rooms check', { day, note: tagsNote(done) }),
     texts,
+    leaderRoleNames: cfg.leaderRoleNames,
   });
   return { ...(results[0] ?? { created: [], sorted: false, plan: null }), thread };
 }

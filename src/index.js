@@ -4,7 +4,7 @@
 // on most platforms).
 
 import 'dotenv/config';
-import { Client, GatewayIntentBits, InteractionType, Events, Partials } from 'discord.js';
+import { Client, GatewayIntentBits, InteractionType, Events, Partials, ChannelType } from 'discord.js';
 import { initDb, prepare, flushDb, getConfig } from './db/client.js';
 import { restorePanels } from './panel/deploy.js';
 import { startMapFetchJob, fetchMapWithRetry, mapFetchHooks } from './jobs/mapFetch.js';
@@ -29,6 +29,8 @@ import { isEnabled } from './utils/features.js';
 import { startLeadershipJobs } from './jobs/leadership.js';
 import { startActivityJob } from './jobs/activity.js';
 import { registerMapWatch } from './jobs/mapWatch.js';
+import { leadershipConfig } from './leadership/config.js';
+import { syncLeadersIntoReportThreads } from './leadership/reportThread.js';
 import { registerPlayerTracking } from './jobs/playerTracking.js';
 import { countMessage } from './players/tracking.js';
 import { ingestFeedMessage } from './activity/ingest.js';
@@ -86,7 +88,17 @@ client.once('clientReady', async () => {
     // Cache every member so role changes arrive with the "before" state, which
     // the newcomer-room trigger needs to see that the AXE role is new.
     const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
-    if (g) fetchAllMembers(g).then(m => logger.info(`Cached ${m.size} members`)).catch(err => logger.warn('Member prefetch failed:', err.message));
+    if (g) {
+      fetchAllMembers(g)
+        .then(m => logger.info(`Cached ${m.size} members`))
+        .then(async () => {
+          // Leaders into the bot's open report threads (so they show in their sidebar).
+          const cfg = leadershipConfig();
+          const ch = g.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === cfg.reportsChannelName);
+          if (ch) await syncLeadersIntoReportThreads(ch, cfg);
+        })
+        .catch(err => logger.warn('Member prefetch / report thread sync failed:', err.message));
+    }
   }
   logger.info(`Config: GUILD_ID=${process.env.GUILD_ID ?? '(unset)'} FEATURES=${process.env.FEATURES ?? '(all)'} ALLIANCE_TAG=${process.env.ALLIANCE_TAG ?? '(unset)'} AUTO_DEPLOY_COMMANDS=${process.env.AUTO_DEPLOY_COMMANDS ?? '(unset)'}`);
   if (!/^(0|false|no)$/i.test(process.env.AUTO_DEPLOY_COMMANDS ?? '')) {
