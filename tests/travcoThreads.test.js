@@ -36,6 +36,13 @@ test('calls and their follow-ups share a key', () => {
   assert.ok(!isUpdateTitle('Permanent defense'));
 });
 
+test('markdown links in the village field are read as plain text', () => {
+  const c = classifyEmbed({ title: 'Update troops sent', fields: [{ name: 'Defender village', value: '[61/29 - Eros never die](https://travcotools.com/x)' }, { name: 'total sent', value: '2465/3000' }] });
+  assert.equal(c.key, '61|29');
+  assert.equal(c.village.name, 'Eros never die');
+  assert.equal(threadName(c, 'def-call'), '🛡️ 61|29 Eros never die');
+});
+
 test('thread names and starter lines', () => {
   assert.equal(threadName(classifyEmbed(defCall), 'def-call'), '🛡️ 0|0 Natars');
   assert.equal(threadName(classifyEmbed(push), 'push-req'), '🌾 -45|-58 02. Amaterasu');

@@ -2,7 +2,8 @@
 import { parseVillage } from '../pushrooms/parse.js';
 
 const INVISIBLE = /[​-‏‪-‮⁠-⁤﻿]/g;
-const clean = s => String(s ?? '').replace(INVISIBLE, '').trim();
+// Strips invisible characters and markdown links ("[61/29 - Eros](https://...)" -> "61/29 - Eros").
+const clean = s => String(s ?? '').replace(INVISIBLE, '').replace(/\[([^\]]*)\]\(<?https?:\/\/[^)]*>?\)/g, '$1').trim();
 
 function fieldValue(embed, test) {
   const f = (embed?.fields ?? []).find(x => test(clean(x.name).toLowerCase()));
