@@ -102,7 +102,8 @@ const pushesCommand = new SlashCommandBuilder()
       .addStringOption(o => o.setName('period').setDescription('Time range (default: week)').setRequired(false)
         .addChoices({ name: 'Last 7 days', value: 'week' }, { name: 'Last 30 days', value: 'month' }, { name: 'All time', value: 'all' }))
   )
-  .addSubcommand(s => s.setName('status').setDescription('Show the totals for this push room'));
+  .addSubcommand(s => s.setName('status').setDescription('Who sent how much to this push, per day (leaders also see who logged nothing today)')
+    .addBooleanOption(o => o.setName('post').setDescription('Post in the room instead of only to you')));
 
 export const commandDefinitions = [
   // ── Admin ───────────────────────────────────────────────────────────────

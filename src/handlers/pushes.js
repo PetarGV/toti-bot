@@ -1,5 +1,27 @@
-import { leaderboard, getRoom, discordTotal } from '../pushrooms/store.js';
-import { totalsLine } from '../pushrooms/handler.js';
+import { PermissionFlagsBits } from 'discord.js';
+import { leaderboard, getRoom, entriesForRoom } from '../pushrooms/store.js';
+import { pushConfig } from '../pushrooms/handler.js';
+import { buildPushStatus } from '../pushrooms/status.js';
+import { fetchAllMembers } from '../utils/members.js';
+import { memberDisplayName } from '../utils/memberMapMonitor.js';
+import { leadershipConfig } from '../leadership/config.js';
+import { logger } from '../utils/logger.js';
+
+// Members holding the alliance role(s) that see push rooms (AXE + confed).
+async function allianceMembers(guild) {
+  const cfg = pushConfig();
+  const roleNames = [cfg.memberRoleName, ...cfg.confedRoleNames].filter(Boolean);
+  if (roleNames.length === 0) return null;
+  try {
+    const all = await fetchAllMembers(guild);
+    return [...all.values()]
+      .filter(m => !m.user?.bot && m.roles.cache.some(r => roleNames.includes(r.name)))
+      .map(m => ({ id: m.id, displayName: memberDisplayName(m) }));
+  } catch (err) {
+    logger.warn(`Push status: couldn't fetch members: ${err.message}`);
+    return null;
+  }
+}
 
 const PERIODS = { week: 7, month: 30, all: 0 };
 
@@ -8,7 +30,13 @@ export async function handlePushesCommand(interaction) {
   if (sub === 'status') {
     const room = getRoom(interaction.channelId);
     if (!room) return interaction.reply({ content: 'This channel is not a push room.', ephemeral: true });
-    return interaction.reply({ content: `📦 ${room.village}\n${totalsLine(room, discordTotal(room.channel_id))}`, allowedMentions: { parse: [] } });
+    const post = interaction.options.getBoolean('post') ?? false;
+    await interaction.deferReply({ ephemeral: !post });
+    // The "nothing logged today" list is for leaders only.
+    const isLeader = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ?? false;
+    const members = isLeader ? await allianceMembers(interaction.guild) : null;
+    const content = buildPushStatus(room, entriesForRoom(room.channel_id), members, { tz: leadershipConfig().timezone });
+    return interaction.editReply({ content, allowedMentions: { parse: [] } });
   }
   const period = interaction.options.getString('period') ?? 'week';
   const days = PERIODS[period] ?? 7;

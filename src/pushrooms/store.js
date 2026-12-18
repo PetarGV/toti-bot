@@ -88,3 +88,12 @@ export function leaderboard(since = 0, limit = 15) {
     GROUP BY contributor_key ORDER BY total DESC LIMIT ?
   `).all(since, limit);
 }
+
+// Every logged send in one push room, oldest first (for the per-player view).
+export function entriesForRoom(channelId) {
+  ensurePushTables();
+  return prepare(`
+    SELECT contributor_key AS key, contributor_name AS name, amount, created_at
+    FROM push_entries WHERE channel_id = ? ORDER BY created_at, id
+  `).all(channelId);
+}
