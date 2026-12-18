@@ -28,6 +28,8 @@ export function ensurePushTables() {
       created_at      INTEGER DEFAULT (unixepoch())
     )
   `);
+  const cols = prepare('PRAGMA table_info(push_rooms)').all().map(c => c.name);
+  if (!cols.includes('closed_by')) exec('ALTER TABLE push_rooms ADD COLUMN closed_by TEXT');
   exec('CREATE INDEX IF NOT EXISTS idx_push_entries_channel ON push_entries(channel_id)');
   exec('CREATE INDEX IF NOT EXISTS idx_push_entries_message ON push_entries(message_id)');
 }
@@ -57,8 +59,18 @@ export function setTravcoTotal(channelId, total) {
   prepare('UPDATE push_rooms SET travco_total = MAX(travco_total, ?) WHERE channel_id = ?').run(total, channelId);
 }
 
-export function closeRoom(channelId) {
-  prepare("UPDATE push_rooms SET status = 'done', closed_at = unixepoch() WHERE channel_id = ?").run(channelId);
+export function reopenRoom(channelId) {
+  prepare("UPDATE push_rooms SET status = 'open', closed_at = NULL, closed_by = NULL WHERE channel_id = ?").run(channelId);
+}
+
+export function closedRooms() {
+  ensurePushTables();
+  return prepare("SELECT * FROM push_rooms WHERE status != 'open'").all();
+}
+
+// by: 'leader' for /pushes close. Old automatic closures have NULL.
+export function closeRoom(channelId, by = 'leader') {
+  prepare("UPDATE push_rooms SET status = 'done', closed_at = unixepoch(), closed_by = ? WHERE channel_id = ?").run(by, channelId);
 }
 
 export function replaceEntriesForMessage(channelId, message, entries) {
@@ -96,4 +108,9 @@ export function entriesForRoom(channelId) {
     SELECT contributor_key AS key, contributor_name AS name, amount, created_at
     FROM push_entries WHERE channel_id = ? ORDER BY created_at, id
   `).all(channelId);
+}
+
+export function entriesForMessage(messageId) {
+  ensurePushTables();
+  return prepare('SELECT contributor_key, amount FROM push_entries WHERE message_id = ? ORDER BY id').all(messageId);
 }

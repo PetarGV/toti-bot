@@ -1,6 +1,6 @@
 import { PermissionFlagsBits } from 'discord.js';
-import { leaderboard, getRoom, entriesForRoom } from '../pushrooms/store.js';
-import { pushConfig } from '../pushrooms/handler.js';
+import { leaderboard, getRoom, entriesForRoom, discordTotal } from '../pushrooms/store.js';
+import { pushConfig, closePushRoom, reopenPushRoom, totalsLine } from '../pushrooms/handler.js';
 import { buildPushStatus } from '../pushrooms/status.js';
 import { fetchAllMembers } from '../utils/members.js';
 import { memberDisplayName } from '../utils/memberMapMonitor.js';
@@ -27,6 +27,23 @@ const PERIODS = { week: 7, month: 30, all: 0 };
 
 export async function handlePushesCommand(interaction) {
   const sub = interaction.options.getSubcommand();
+  if (sub === 'close' || sub === 'reopen') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+      return interaction.reply({ content: 'Only leaders can do that.', ephemeral: true });
+    }
+    const room = getRoom(interaction.channelId);
+    if (!room) return interaction.reply({ content: 'This channel is not a push room.', ephemeral: true });
+    await interaction.deferReply({ ephemeral: true });
+    if (sub === 'close') {
+      if (room.status !== 'open') return interaction.editReply('This push is already closed.');
+      await closePushRoom(interaction.channel);
+      return interaction.editReply('🔒 Push closed. Sends posted here are no longer counted. `/pushes reopen` undoes it.');
+    }
+    if (room.status === 'open') return interaction.editReply('This push is already open.');
+    const res = await reopenPushRoom(interaction.channel);
+    const extra = [res.recovered ? `${res.recovered} send(s) posted while it was closed now counted (marked ✅)` : '', res.corrected ? `${res.corrected} edited message(s) recounted` : ''].filter(Boolean).join(', ');
+    return interaction.editReply(`🔓 Push reopened${extra ? `: ${extra}` : ''}.\n${totalsLine(res.room, discordTotal(res.room.channel_id))}`);
+  }
   if (sub === 'status') {
     const room = getRoom(interaction.channelId);
     if (!room) return interaction.reply({ content: 'This channel is not a push room.', ephemeral: true });
