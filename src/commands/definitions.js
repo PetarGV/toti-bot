@@ -103,7 +103,9 @@ const pushesCommand = new SlashCommandBuilder()
         .addChoices({ name: 'Last 7 days', value: 'week' }, { name: 'Last 30 days', value: 'month' }, { name: 'All time', value: 'all' }))
   )
   .addSubcommand(s => s.setName('status').setDescription('Who sent how much to this push, per day (leaders also see who logged nothing today)')
-    .addBooleanOption(o => o.setName('post').setDescription('Post in the room instead of only to you')));
+    .addBooleanOption(o => o.setName('post').setDescription('Post in the room instead of only to you')))
+  .addSubcommand(s => s.setName('close').setDescription('Close this push room (leaders). Pushes never close on their own'))
+  .addSubcommand(s => s.setName('reopen').setDescription('Reopen this push room and count sends posted while it was closed (leaders)'));
 
 export const commandDefinitions = [
   // ── Admin ───────────────────────────────────────────────────────────────

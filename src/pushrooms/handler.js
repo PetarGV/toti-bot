@@ -6,7 +6,7 @@ import { normalizeNameForMatch, memberDisplayName } from '../utils/memberMapMoni
 import { roomNameFor } from '../leadership/rooms.js';
 import { parseTravcoEmbed, parseSentMessage } from './parse.js';
 import {
-  createRoom, getRoom, findOpenRoomByVillage, setTravcoTotal, closeRoom,
+  createRoom, getRoom, findOpenRoomByVillage, setTravcoTotal, closeRoom, reopenRoom, closedRooms, entriesForMessage,
   replaceEntriesForMessage, deleteEntriesForMessage, discordTotal,
 } from './store.js';
 
@@ -95,18 +95,69 @@ async function travcoSent(message, parsed) {
   if (!channel) return;
   const fresh = getRoom(room.channel_id);
   await channel.send({ content: `🔄 Travco updated.\n${totalsLine(fresh, discordTotal(room.channel_id))}`, allowedMentions: NO_PINGS });
-  await maybeComplete(channel, fresh);
 }
 
-async function maybeComplete(channel, room) {
-  if (room.status !== 'open') return;
-  const recorded = Number(room.travco_total) + discordTotal(room.channel_id);
-  if (recorded < room.target) return;
-  closeRoom(room.channel_id);
-  await channel.send({ content: `🎉 **Target reached!** Thanks everyone. This push is closed; leaders can delete the room when it's no longer needed.`, allowedMentions: NO_PINGS });
+// A push room only closes when a leader runs /pushes close: reaching the
+// target no longer closes it (pushes often run past the first target).
+export async function closePushRoom(channel) {
+  const room = getRoom(channel.id);
+  if (!room) return null;
+  closeRoom(channel.id);
   if (!channel.name.startsWith('done-')) await channel.setName(`done-${channel.name}`.slice(0, 100)).catch(() => {});
+  return getRoom(channel.id);
 }
 
+// Reopens a closed push room and re-reads the room's recent messages, so
+// sends posted while it was closed are counted (✅ reaction, no reply) and
+// messages edited while it was closed (e.g. "9800k" fixed to "9800") count
+// with their current text.
+export async function reopenPushRoom(channel, { limit = 100 } = {}) {
+  const room = getRoom(channel.id);
+  if (!room) return null;
+  reopenRoom(channel.id);
+  if (channel.name.startsWith('done-')) await channel.setName(channel.name.slice(5)).catch(() => {});
+  let recovered = 0;
+  let corrected = 0;
+  if (channel.messages?.fetch) {
+    const fetched = await channel.messages.fetch({ limit }).catch(() => null);
+    const msgs = [...(fetched?.values?.() ?? [])]
+      .filter(m => !m.author?.bot)
+      .sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+    const members = [...(channel.guild?.members?.cache?.values?.() ?? [])].map(m => ({ id: m.id, displayName: memberDisplayName(m) }));
+    for (const m of msgs) {
+      const before = entriesForMessage(m.id);
+      const parsed = parseSentMessage(m.content);
+      if (parsed.length === 0) {
+        if (before.length) { deleteEntriesForMessage(m.id); corrected++; }
+        continue;
+      }
+      const author = { id: m.author.id, displayName: m.member ? memberDisplayName(m.member) : m.author.username };
+      const entries = parsed.map(p => ({ amount: p.amount, ...resolveContributor(p.name, author, members) }));
+      const same = before.length === entries.length && before.every((e, i) => Number(e.amount) === entries[i].amount && e.contributor_key === entries[i].key);
+      if (same) continue;
+      replaceEntriesForMessage(channel.id, { id: m.id, authorId: m.author.id }, entries);
+      if (before.length) corrected++;
+      else { recovered++; await m.react('✅').catch(() => {}); }
+    }
+  }
+  logger.info(`Reopened push room #${channel.name}: ${recovered} send(s) added, ${corrected} corrected`);
+  return { room: getRoom(channel.id), recovered, corrected };
+}
+
+// Startup: rooms the old code closed automatically (closed_by is empty; a
+// leader's /pushes close sets it) are reopened, since pushes no longer close
+// on their own. Rooms already deleted on Discord are left alone.
+export async function reopenWronglyClosedRooms(guild) {
+  const out = [];
+  for (const room of closedRooms()) {
+    if (room.closed_by) continue;
+    const channel = guild.channels.cache.get(room.channel_id);
+    if (!channel) continue;
+    const res = await reopenPushRoom(channel).catch(err => { logger.warn(`Couldn't reopen push room ${room.channel_id}: ${err.message}`); return null; });
+    if (res) out.push({ channel, recovered: res.recovered, corrected: res.corrected });
+  }
+  return out;
+}
 // Who gets the credit: a named member if the text names one, else the author.
 export function resolveContributor(name, author, members) {
   if (!name) return { key: author.id, name: author.displayName };
@@ -133,7 +184,6 @@ async function recordSent(message, room, { edited = false } = {}) {
   const fresh = getRoom(room.channel_id);
   const what = entries.map(e => `${fmt(e.amount)}${e.key !== author.id ? ` for ${e.name}` : ''}`).join(', ');
   await message.reply({ content: `${edited ? '✏️ Updated' : '✅ Added'} ${what}.\n${totalsLine(fresh, discordTotal(room.channel_id))}`, allowedMentions: NO_PINGS });
-  await maybeComplete(message.channel, fresh);
 }
 
 export async function handlePushMessage(message, { edited = false } = {}) {

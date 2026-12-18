@@ -40,7 +40,7 @@ import { handleCheckinMessage, handlePlayerMention } from './players/handler.js'
 import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
 import { handleAllianceRole } from './handlers/allianceRoles.js';
-import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
+import { handlePushMessage, handlePushMessageDelete, isFeedChannel, reopenWronglyClosedRooms } from './pushrooms/handler.js';
 import { relayTravcoMessage, cleanupTravcoRooms } from './travcothreads/handler.js';
 
 // Side-effect imports: register renderers with the call registry
@@ -81,6 +81,14 @@ client.once('clientReady', async () => {
   if (isEnabled('timer')) startTimerTickJob(client);
   if (isEnabled('onboarding')) startMemberSyncJob(client);
   if (isEnabled('defense')) startIntelDashboardJob(client);
+  if (isEnabled('pushrooms')) {
+    const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
+    if (g) {
+      reopenWronglyClosedRooms(g)
+        .then(r => r.length && logger.info(`Reopened ${r.length} auto-closed push room(s): ${r.map(x => `#${x.channel.name} (+${x.recovered}, ${x.corrected} corrected)`).join(', ')}`))
+        .catch(err => logger.warn('Push room reopen check failed:', err.message));
+    }
+  }
   if (isEnabled('travcothreads')) {
     // Hourly: delete Travco call rooms with no message for TRAVCO_ROOM_DELETE_HOURS.
     cron.schedule('17 * * * *', () => {
