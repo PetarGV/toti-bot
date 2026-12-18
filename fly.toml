@@ -24,7 +24,10 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   ALLIANCE_ROLE_AUTO = "true"   # give AXE/LGN role when a member's name matches a player of that alliance in game
   JOIN_ROLE_NAME = "Recruit"    # Sapphire's join role; removed once the alliance role is given
   ROOMS_AUTO_CREATE = "true"   # rooms for newcomers (AXE role given or name matches AXE) + Saturday upkeep
-  TRAVCO_THREAD_CHANNELS = "def-call,static-def,push-req,incoming"   # Travco posts here move into one thread per call
+  TRAVCO_CALL_MODE = "rooms"   # each Travco call gets its own channel in the "Def calls" category ("threads" = old behaviour)
+  TRAVCO_THREAD_CHANNELS = "def-call,static-def,incoming"   # Travco posts here move into one room per call (push requests have their own push rooms)
+  TRAVCO_ROOMS_CATEGORY_NAME = "Def calls"   # created if missing; "Def calls 2"... when one is full
+  TRAVCO_ROOM_DELETE_HOURS = "48"   # a call room with no message for this long is deleted
   TRAVCO_GROUP = "axe-vikings"   # Travco alliance group; Tournament Square levels synced daily (needs TRAVCO_USERNAME/TRAVCO_PASSWORD secrets)
   PUSH_FEED_CHANNEL_NAME = "push-req"   # Travco "resource push" + "resources sent" feed
   FRIENDLY_TAGS = "AA"   # never flagged by map watch or /farms (AXE and CONFED_TAGS never are); CZ-SK and RoR are no longer allies (Dec 13)

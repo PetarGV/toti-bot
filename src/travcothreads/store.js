@@ -60,3 +60,8 @@ export function saveMoved({ messageId, threadId, repostId, now }) {
   prepare('INSERT OR REPLACE INTO travco_moved (message_id, thread_id, repost_id, moved_at) VALUES (?, ?, ?, ?)')
     .run(messageId, threadId, repostId ?? null, now);
 }
+
+export function allThreads() {
+  ensureTravcoThreadTables();
+  return prepare('SELECT * FROM travco_threads ORDER BY last_at').all();
+}

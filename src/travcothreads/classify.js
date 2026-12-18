@@ -1,5 +1,6 @@
 // Works out which call a Travco feed message belongs to.
 import { parseVillage } from '../pushrooms/parse.js';
+import { roomNameFor } from '../leadership/rooms.js';
 
 const INVISIBLE = /[​-‏‪-‮⁠-⁤﻿]/g;
 // Strips invisible characters and markdown links ("[61/29 - Eros](https://...)" -> "61/29 - Eros").
@@ -53,8 +54,18 @@ export function threadName(c, channelName) {
   return `${emoji} ${where || 'Travco'}`.slice(0, 100);
 }
 
-export function starterText(c, channelName, { updates = 0, last = null, now = Math.floor(Date.now() / 1000) } = {}) {
-  const lines = [`${emojiFor(c.title, channelName)} **${c.title || 'Travco'}**${c.village ? ` · ${c.village.label}` : ''}`];
+// Room name in the "Def calls" category: "def-61-29-eros", "perma-...", "incoming-...".
+export function roomName(c, channelName = '') {
+  const emoji = emojiFor(c.title, channelName);
+  const prefix = { '🌾': 'push', '🧱': 'perma', '⚔️': 'incoming' }[emoji] ?? 'def';
+  const where = c.village
+    ? `${c.village.x != null ? `${c.village.x} ${c.village.y} ` : ''}${c.village.name || (c.village.x == null ? c.village.label : '')}`
+    : c.title;
+  return roomNameFor(`${prefix} ${where || 'call'}`).slice(0, 100);
+}
+
+export function starterText(c, channelName, { updates = 0, last = null, now = Math.floor(Date.now() / 1000), roomId = null } = {}) {
+  const lines = [`${emojiFor(c.title, channelName)} **${c.title || 'Travco'}**${c.village ? ` · ${c.village.label}` : ''}${roomId ? ` → <#${roomId}>` : ''}`];
   const bits = [];
   if (last?.total) bits.push(`total ${last.total}`);
   if (updates) bits.push(`${updates} update${updates === 1 ? '' : 's'}, last <t:${now}:R>`);

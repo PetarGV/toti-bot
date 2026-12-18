@@ -36,7 +36,7 @@ export async function handleLeadersCommand(interaction) {
       const lines = results.map(r => r.missing.length
         ? `• <#${r.channel.id}>: skipped, TotiBot is missing ${r.missing.join(', ')}`
         : `• <#${r.channel.id}>: moved ${r.moved} Travco post${r.moved === 1 ? '' : 's'}`);
-      return interaction.editReply({ content: `🧵 **Travco threads**\n${lines.join('\n')}` });
+      return interaction.editReply({ content: `🛡️ **Travco calls**\n${lines.join('\n')}` });
     }
     if (sub === 'activity') {
       const { channel, scorecard } = await runActivityReport(interaction.client);
