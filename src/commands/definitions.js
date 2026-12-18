@@ -62,7 +62,7 @@ const leadersCommand = new SlashCommandBuilder()
   )
   .addSubcommand(s =>
     s.setName('travco-threads')
-      .setDescription('Move the Travco posts already in the feed channels into one thread per call')
+      .setDescription('Move the Travco posts already in the feed channels into one room per call')
       .addIntegerOption(o => o.setName('limit').setDescription('Messages to look at per channel (default 100)').setMinValue(1).setMaxValue(100))
   );
 

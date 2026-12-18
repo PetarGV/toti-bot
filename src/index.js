@@ -22,6 +22,7 @@ import { handleGuildMemberAdd, handleGuildMemberRemove } from './handlers/onboar
 import { handleTranslateReaction } from './handlers/translateReaction.js';
 import { handleScoutReportMessage } from './handlers/scoutReportUpload.js';
 import { refreshOpenCalls } from './handlers/calls.js';
+import cron from 'node-cron';
 import { logger, flushLogs } from './utils/logger.js';
 import { fetchAllMembers } from './utils/members.js';
 import { recordError } from './utils/metrics.js';
@@ -40,7 +41,7 @@ import { registerCommandsOnReady } from './commands/register.js';
 import { handleNewcomerRoom } from './handlers/newcomerRooms.js';
 import { handleAllianceRole } from './handlers/allianceRoles.js';
 import { handlePushMessage, handlePushMessageDelete, isFeedChannel } from './pushrooms/handler.js';
-import { relayTravcoMessage } from './travcothreads/handler.js';
+import { relayTravcoMessage, cleanupTravcoRooms } from './travcothreads/handler.js';
 
 // Side-effect imports: register renderers with the call registry
 import './handlers/resourcePush.js';
@@ -80,6 +81,13 @@ client.once('clientReady', async () => {
   if (isEnabled('timer')) startTimerTickJob(client);
   if (isEnabled('onboarding')) startMemberSyncJob(client);
   if (isEnabled('defense')) startIntelDashboardJob(client);
+  if (isEnabled('travcothreads')) {
+    // Hourly: delete Travco call rooms with no message for TRAVCO_ROOM_DELETE_HOURS.
+    cron.schedule('17 * * * *', () => {
+      const g = process.env.GUILD_ID && client.guilds.cache.get(process.env.GUILD_ID);
+      if (g) cleanupTravcoRooms(g).catch(err => logger.error('Travco room cleanup failed:', err));
+    });
+  }
   if (isEnabled('leadership') && process.env.ALLIANCE_TAG) {
     startLeadershipJobs(client);
     startActivityJob(client);
@@ -195,7 +203,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   }
 });
 
-// Travco posts move into one thread per call (feature 'travcothreads').
+// Travco posts move into one room (or thread) per call (feature 'travcothreads').
 function relayTravco(message) {
   if (!isEnabled('travcothreads')) return null;
   return relayTravcoMessage(message);

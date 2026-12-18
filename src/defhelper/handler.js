@@ -95,8 +95,8 @@ export function formatDefCallReply({ call, reach, idsByUid, ping, maxPings, defO
   return { text: head.join('\n'), pinged };
 }
 
-// opts.relay: promise of the Travco-threads move ({ thread, repost }); when the
-// call was moved into a thread, the reply goes there instead of the channel.
+// opts.relay: promise of the Travco move ({ thread, repost, isThread }); when the
+// call was moved into its room (or thread), the reply goes there instead of the channel.
 export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh = defHelperConfig(), opts = {}) {
   if (!dh.enabled || !message?.guild || (!message.author?.bot && !message.webhookId)) return;
   if (!message.channel?.name || looseName(message.channel.name) !== looseName(cfg.defFeedChannelName)) return;
@@ -144,9 +144,10 @@ export async function handleDefFeedMessage(message, cfg = leadershipConfig(), dh
     saveCall(call, reach, pinged);
     const users = [...pinged].flatMap(uid => idsByUid.get(uid) ?? []);
     const moved = opts.relay ? await opts.relay : null;
-    // Everyone who can land in time joins the call's thread (it shows in
-    // their sidebar), also past the ping limit. Adding doesn't ping.
-    if (moved?.thread) {
+    // Threads mode: everyone who can land in time joins the call's thread (it
+    // shows in their sidebar), also past the ping limit. Adding doesn't ping.
+    // Rooms are already visible to everyone who sees the feed channel.
+    if (moved?.thread && moved.isThread !== false && moved.thread.members?.add) {
       for (const id of reachableIds(reach, idsByUid)) {
         if (!users.includes(id)) await moved.thread.members.add(id).catch(err => logger.warn(`Def call: couldn't add ${id} to thread: ${err.message}`));
       }

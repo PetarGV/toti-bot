@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ChannelType, ComponentType, ButtonStyle } from 'discord.js';
-import { classifyEmbed, threadName, starterText, isUpdateTitle } from '../src/travcothreads/classify.js';
-import { isTravcoThreadChannel, isTravcoPost, repostPayload, travcoThreadsConfig } from '../src/travcothreads/handler.js';
+import { classifyEmbed, threadName, starterText, isUpdateTitle, roomName } from '../src/travcothreads/classify.js';
+import { isTravcoThreadChannel, isTravcoPost, repostPayload, travcoThreadsConfig, roomOverwrites, cleanupTravcoRooms } from '../src/travcothreads/handler.js';
+import { PermissionFlagsBits, SnowflakeUtil } from 'discord.js';
 import { setupTestDb } from './helpers/testDb.js';
 import { findThread, saveThread, touchThread, saveMoved, getMoved } from '../src/travcothreads/store.js';
 
@@ -53,7 +54,7 @@ test('thread names and starter lines', () => {
 });
 
 test('only Travco posts in the configured channels are moved', () => {
-  const cfg = travcoThreadsConfig({});
+  const cfg = travcoThreadsConfig({ TRAVCO_CALL_MODE: 'threads' });
   const chan = name => ({ name, type: ChannelType.GuildText });
   assert.ok(isTravcoThreadChannel(chan('🔔def-call🔔'), cfg));
   assert.ok(isTravcoThreadChannel(chan('🌾push-req🌾'), cfg));
@@ -97,4 +98,59 @@ test('store finds the active thread for a call', async () => {
   saveMoved({ messageId: 'm1', threadId: 't1', repostId: 'r1', now: 2000 });
   assert.equal(getMoved('m1').repost_id, 'r1');
   assert.equal(getMoved('m2'), null);
+});
+
+test('rooms mode is the default and leaves #push-req to the push rooms', () => {
+  const cfg = travcoThreadsConfig({});
+  assert.equal(cfg.mode, 'rooms');
+  assert.equal(cfg.categoryName, 'Def calls');
+  assert.equal(cfg.deleteHours, 48);
+  const chan = name => ({ name, type: ChannelType.GuildText });
+  assert.ok(isTravcoThreadChannel(chan('🔔def-call🔔'), cfg));
+  assert.ok(isTravcoThreadChannel(chan('incoming'), cfg));
+  assert.ok(!isTravcoThreadChannel(chan('push-req'), cfg));
+  assert.equal(travcoThreadsConfig({ TRAVCO_CALL_MODE: 'threads' }).mode, 'threads');
+});
+
+test('room names and the pointer line', () => {
+  assert.equal(roomName(classifyEmbed(defCall), 'def-call'), 'def-0-0-natars');
+  assert.equal(roomName(classifyEmbed({ title: 'Permanent defense', fields: [{ name: 'Village', value: '(61|29) Eros never die' }] }), 'static-def'), 'perma-61-29-eros-never-die');
+  assert.equal(roomName(classifyEmbed({ title: 'Incoming attack', fields: [{ name: 'Target', value: '(5|6) Home' }] }), 'incoming'), 'incoming-5-6-home');
+  assert.match(starterText(classifyEmbed(defCall), 'def-call', { roomId: '42' }), /New defense call\*\* · .*→ <#42>/);
+});
+
+test('room permissions follow who can see the feed channel', () => {
+  const VIEW = PermissionFlagsBits.ViewChannel;
+  const sees = new Set(['axe', 'lgn']);
+  const feed = {
+    guild: { roles: { everyone: { id: 'everyone' } } },
+    permissionOverwrites: { cache: new Map([['everyone', { id: 'everyone' }], ['axe', { id: 'axe' }], ['lgn', { id: 'lgn' }], ['off', { id: 'off' }], ['me', { id: 'me' }]]) },
+    permissionsFor: id => ({ has: bit => bit === VIEW && sees.has(id) }),
+  };
+  const ow = roomOverwrites(feed, 'me');
+  assert.deepEqual(ow[0], { id: 'everyone', deny: [VIEW] });
+  assert.deepEqual(ow.map(o => o.id), ['everyone', 'axe', 'lgn', 'me']);
+  assert.ok(ow[1].allow.includes(PermissionFlagsBits.SendMessages));
+  sees.add('everyone');
+  assert.ok(roomOverwrites(feed, 'me')[0].allow.includes(VIEW));
+});
+
+test('inactive rooms are deleted and their pointer says so', async () => {
+  await setupTestDb();
+  const now = 1_800_000_000_000;
+  const hour = 3600 * 1000;
+  saveThread({ threadId: 'old', channelId: 'feed', key: '1|1', starterId: 's-old', title: 'New defense call', now: (now - 72 * hour) / 1000 });
+  saveThread({ threadId: 'busy', channelId: 'feed', key: '2|2', starterId: 's-busy', title: 'New defense call', now: (now - 72 * hour) / 1000 });
+  const deletedIds = [];
+  const room = (id, lastMs) => ({ id, name: `def-${id}`, type: ChannelType.GuildText, lastMessageId: String(SnowflakeUtil.generate({ timestamp: lastMs })), delete: async () => { deletedIds.push(id); } });
+  let edited = null;
+  const starter = { content: '🛡️ **New defense call** · (1|1) X → <#123>', edit: async p => { edited = p.content; } };
+  const channels = new Map([['old', room('old', now - 60 * hour)], ['busy', room('busy', now - 2 * hour)], ['feed', { messages: { fetch: async () => starter } }]]);
+  const guild = { channels: { cache: channels, fetch: async id => channels.get(id) } };
+  const out = await cleanupTravcoRooms(guild, { cfg: travcoThreadsConfig({}), now });
+  assert.deepEqual(deletedIds, ['old']);
+  assert.deepEqual(out, ['def-old']);
+  assert.equal(edited, '🛡️ **New defense call** · (1|1) X · room closed');
+  assert.equal(findThread('feed', '1|1', 0), null);
+  assert.equal(findThread('feed', '2|2', 0).thread_id, 'busy');
 });
