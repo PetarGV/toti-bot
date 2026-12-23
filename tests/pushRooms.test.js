@@ -52,6 +52,14 @@ test('parseTravcoEmbed reads request and sent feeds', () => {
   assert.deepEqual([parseVillage('(12|-3) Home').x, parseVillage('(12|-3) Home').y], [12, -3]);
 });
 
+test('a linked village gives a clean name, also with brackets in it', () => {
+  const link = 'https://ts8.x1.europe.travian.com/karte.php?d=76869';
+  const req = parseTravcoEmbed({ title: 'New resource push', fields: [{ name: 'Village', value: `[77/9 - DEATH PARADE](${link})` }, { name: 'Amount', value: '2000000' }] });
+  assert.deepEqual(req.village, { x: 77, y: 9, name: 'DEATH PARADE', label: '77/9 - DEATH PARADE' });
+  assert.equal(parseVillage(`[69/49 - [01] One](${link})`).name, '[01] One');
+  assert.equal(parseVillage('69/49 - [01] One').name, '[01] One');
+});
+
 test('resolveContributor credits named members, else the author', () => {
   const members = [{ id: '1', displayName: 'Jester' }, { id: '2', displayName: 'Utto I PLOP' }];
   const author = { id: '9', displayName: 'Petar' };

@@ -22,9 +22,13 @@ export function parseAmount(raw) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+// Markdown links become their text: "[77/9 - DEATH PARADE](https://...)" ->
+// "77/9 - DEATH PARADE". The text may itself hold brackets ("[69/49 - [01] One](...)").
+export const stripLinks = s => String(s ?? '').replace(/\[(.*?)\]\(<?https?:\/\/[^)]*>?\)/g, '$1');
+
 // "-45/-58 - 02. Amaterasu" or "(-45|-58) Amaterasu"
 export function parseVillage(text) {
-  const s = String(text ?? '').replace(INVISIBLE, '').trim();
+  const s = stripLinks(String(text ?? '').replace(INVISIBLE, '')).trim();
   const m = s.match(/\(?\s*(-?\d+)\s*[/|]\s*(-?\d+)\s*\)?\s*(?:-\s*)?(.*)$/);
   if (!m) return { x: null, y: null, name: s, label: s };
   return { x: Number(m[1]), y: Number(m[2]), name: m[3].trim(), label: s };
