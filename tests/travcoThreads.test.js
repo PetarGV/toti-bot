@@ -42,6 +42,8 @@ test('markdown links in the village field are read as plain text', () => {
   assert.equal(c.key, '61|29');
   assert.equal(c.village.name, 'Eros never die');
   assert.equal(threadName(c, 'def-call'), '🛡️ 61|29 Eros never die');
+  const brackets = classifyEmbed({ title: 'New defense call', fields: [{ name: 'Village', value: '[69/49 - [01] One](https://ts8.x1.europe.travian.com/karte.php?d=1)' }] });
+  assert.equal(roomName(brackets, 'def-call'), 'def-69-49-01-one');
 });
 
 test('thread names and starter lines', () => {
