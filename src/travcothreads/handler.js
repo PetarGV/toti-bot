@@ -1,4 +1,4 @@
-// Travco calls: every Travco call (def call, permanent def, incoming attack)
+// Travco calls: every Travco call (def call, permanent def)
 // gets its own room (a text channel in the "Def calls" category) or, in
 // threads mode, its own thread under its feed channel. TotiBot reposts the
 // Travco message there, leaves a one-line pointer in the feed channel and
@@ -20,8 +20,9 @@ export function travcoThreadsConfig(env = process.env) {
   return {
     mode,
     // Push requests already get their own room (feature 'pushrooms'), so
-    // #push-req is only in the list by default in threads mode.
-    channelNames: list(env.TRAVCO_THREAD_CHANNELS, mode === 'rooms' ? 'def-call,static-def,incoming' : 'def-call,static-def,push-req,incoming'),
+    // #push-req is only in the list by default in threads mode. Incoming attacks
+    // stay as posts in #incoming: an enemy op would open a room per village.
+    channelNames: list(env.TRAVCO_THREAD_CHANNELS, mode === 'rooms' ? 'def-call,static-def' : 'def-call,static-def,push-req,incoming'),
     categoryName: (env.TRAVCO_ROOMS_CATEGORY_NAME ?? 'Def calls').trim() || 'Def calls',
     // A room with no message for this many hours is deleted (0 = never).
     deleteHours: Number.parseFloat(env.TRAVCO_ROOM_DELETE_HOURS ?? '48'),
@@ -60,8 +61,8 @@ export function missingPermissions(channel, mode = 'threads') {
   return needed.filter(([n, bit]) => !(n === 'Manage Channels' ? me.permissions?.has(bit) : perms.has(bit))).map(([n]) => n);
 }
 
-// Who sees a call room: whoever sees the feed channel (so #incoming rooms stay
-// leaders-only), and they can talk there. Built from scratch so TotiBot only
+// Who sees a call room: whoever sees the feed channel (so rooms of a
+// leaders-only feed stay leaders-only), and they can talk there. Built from scratch so TotiBot only
 // grants what it has itself.
 const ROOM_ALLOW = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory];
 export function roomOverwrites(feed, meId) {

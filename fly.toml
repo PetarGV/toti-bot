@@ -25,7 +25,7 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   JOIN_ROLE_NAME = "Recruit"    # Sapphire's join role; removed once the alliance role is given
   ROOMS_AUTO_CREATE = "true"   # rooms for newcomers (AXE role given or name matches AXE) + Saturday upkeep
   TRAVCO_CALL_MODE = "rooms"   # each Travco call gets its own channel in the "Def calls" category ("threads" = old behaviour)
-  TRAVCO_THREAD_CHANNELS = "def-call,static-def,incoming"   # Travco posts here move into one room per call (push requests have their own push rooms)
+  TRAVCO_THREAD_CHANNELS = "def-call,static-def"   # Travco posts here move into one room per call. Not "incoming": an enemy op would open a room per attacked village (Petar, Dec 28). Push requests have their own push rooms
   TRAVCO_ROOMS_CATEGORY_NAME = "Def calls"   # created if missing; "Def calls 2"... when one is full
   TRAVCO_ROOM_DELETE_HOURS = "48"   # a call room with no message for this long is deleted
   TRAVCO_GROUP = "axe-vikings"   # Travco alliance group; Tournament Square levels synced daily (needs TRAVCO_USERNAME/TRAVCO_PASSWORD secrets)
