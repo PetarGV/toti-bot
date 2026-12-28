@@ -233,21 +233,21 @@ on startup. Then, in Discord:
 
 ## Travco call rooms (feature `travcothreads`)
 
-Every Travco call gets its own room (a text channel), so calls show in the
+Every Travco def call and static def gets its own room (a text channel), so calls show in the
 channel list instead of hiding in threads, and everything about one call sits
 together.
 
 - When Travco posts a new call in a feed channel (`TRAVCO_THREAD_CHANNELS`,
-  default `def-call,static-def,incoming`), TotiBot creates a room for it in
+  default `def-call,static-def`), TotiBot creates a room for it in
   the `Def calls` category (`TRAVCO_ROOMS_CATEGORY_NAME`, created if missing,
   next to the feed's category; `Def calls 2`... once one holds 50 rooms),
   named after the call and village (e.g. `def-43-20-natars`,
-  `perma-61-29-eros`, `incoming-5-6-home`). It reposts Travco's message
+  `perma-61-29-eros`). It reposts Travco's message
   there, deletes the original and leaves a one-line pointer in the feed
   channel (`🛡️ New defense call · (43|20) Natars → #def-43-20-natars`).
   Link buttons are kept; Travco's pings are not repeated.
-- A room is visible to whoever can see its feed channel (so `#incoming` rooms
-  stay leaders-only), and they can talk in it.
+- A room is visible to whoever can see its feed channel (so rooms of a
+  leaders-only feed stay leaders-only), and they can talk in it.
 - Follow-ups for the same village ("Update troops sent", in-between
   updates...) go into the same room, and the pointer line shows the latest
   total and how many updates came in. A repeat call for a village joins its
@@ -258,12 +258,16 @@ together.
 - A room with no message for `TRAVCO_ROOM_DELETE_HOURS` (default 48, 0 =
   never) is deleted by an hourly check, and its pointer line ends with
   "room closed".
+- Incoming attacks are left out by default: an enemy op would open a room for
+  every attacked village, so Travco's posts stay in `#incoming`. Rooms made
+  for incomings before this change are deleted by the hourly check like any
+  other room.
 - Push requests are left out by default: each one already gets its own push
   room (feature `pushrooms`), so Travco's posts stay in `#push-req`.
 - `/leaders travco-threads [limit]` moves the Travco posts already in the
   channels (last 100 each, oldest first) and TotiBot's replies to them.
 - `TRAVCO_CALL_MODE=threads` brings back the old behaviour: one thread per
-  call under its feed channel (with `push-req` in the default channel list,
+  call under its feed channel (with `push-req` and `incoming` in the default channel list,
   and everyone who can land a def call added to its thread). Threads then
   auto-archive after `TRAVCO_THREAD_ARCHIVE_MINUTES` (default 4320 = 3 days).
 

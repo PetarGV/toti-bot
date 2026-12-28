@@ -102,14 +102,15 @@ test('store finds the active thread for a call', async () => {
   assert.equal(getMoved('m2'), null);
 });
 
-test('rooms mode is the default and leaves #push-req to the push rooms', () => {
+test('rooms mode is the default and leaves #push-req and #incoming alone', () => {
   const cfg = travcoThreadsConfig({});
   assert.equal(cfg.mode, 'rooms');
   assert.equal(cfg.categoryName, 'Def calls');
   assert.equal(cfg.deleteHours, 48);
   const chan = name => ({ name, type: ChannelType.GuildText });
   assert.ok(isTravcoThreadChannel(chan('🔔def-call🔔'), cfg));
-  assert.ok(isTravcoThreadChannel(chan('incoming'), cfg));
+  assert.ok(isTravcoThreadChannel(chan('static-def'), cfg));
+  assert.ok(!isTravcoThreadChannel(chan('incoming'), cfg));
   assert.ok(!isTravcoThreadChannel(chan('push-req'), cfg));
   assert.equal(travcoThreadsConfig({ TRAVCO_CALL_MODE: 'threads' }).mode, 'threads');
 });
