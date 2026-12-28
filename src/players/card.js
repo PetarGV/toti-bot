@@ -62,8 +62,8 @@ export function collectCard(player, { memberIds = [], allianceTag = '', confedTa
   const ph = memberIds.length ? memberIds.map(() => '?').join(',') : "''";
   const pushDiscord = d => prepare(`SELECT COALESCE(SUM(amount),0) AS t FROM push_entries WHERE created_at >= ? AND (contributor_key IN (${ph}) OR contributor_key = ?)`).get(since(d), ...memberIds, `name:${key}`).t;
   const contrib = (kind, d) => prepare('SELECT COALESCE(SUM(amount),0) AS t FROM activity_contrib WHERE kind = ? AND name_key = ? AND created_at >= ?').get(kind, key, since(d)).t;
-  const push7 = pushDiscord(7) + contrib('push', 7);
-  const pushAll = pushDiscord(3650) + contrib('push', 3650);
+  const push7 = pushDiscord(7);
+  const pushAll = pushDiscord(3650);
   const def7 = contrib('def', 7);
   const defAll = contrib('def', 3650);
   const reach = prepare('SELECT COUNT(*) AS n FROM def_call_reach WHERE uid = ? AND (lands_inf = 1 OR lands_cav = 1)').get(player.uid).n;

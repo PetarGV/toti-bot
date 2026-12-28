@@ -96,7 +96,16 @@ async function addLeadersSafe(thread, channel, leaderRoleNames) {
 // Returns the thread, or the channel when threads aren't possible (missing
 // permissions): then the report goes into the channel as before, so nothing
 // is lost, and the log says what to fix.
-export async function postReportThread(channel, { threadName, starter, texts, reuse = true, leaderRoleNames = [] }) {
+// Posts to one channel run one after another: the map watch and the no-growth
+// alert start at the same moment, and would each open a thread for the day.
+const queues = new Map();
+export function postReportThread(channel, opts) {
+  const run = (queues.get(channel.id) ?? Promise.resolve()).then(() => postNow(channel, opts));
+  queues.set(channel.id, run.catch(() => {}));
+  return run;
+}
+
+async function postNow(channel, { threadName, starter, texts, reuse = true, leaderRoleNames = [] }) {
   const chunks = [].concat(texts).filter(Boolean).flatMap(t => chunkMessage(t));
   if (!chunks.length) return null;
 

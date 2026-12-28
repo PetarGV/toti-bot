@@ -1,7 +1,9 @@
-// Contributions read from Travco feeds (def sent, resources sent) and the
+// Contributions read from the Travco def feed (def sent) and the
 // weekly activity status per player, so "red two weeks running" can be seen.
 import { prepare, exec } from '../db/client.js';
 
+// activity_contrib may still hold old kind = 'push' rows. They credit the player
+// who received the push, so nothing reads them.
 export function ensureActivityTables() {
   exec(`
     CREATE TABLE IF NOT EXISTS activity_contrib (
@@ -66,11 +68,29 @@ export function populationSeries(fromDay) {
   return byUid;
 }
 
-// Last Travco "total sent" per village, to turn running totals into per-send amounts.
-export function travcoDelta(villageKey, total) {
-  exec(`CREATE TABLE IF NOT EXISTS activity_travco_totals (village TEXT PRIMARY KEY, total INTEGER NOT NULL)`);
-  const prev = prepare('SELECT total FROM activity_travco_totals WHERE village = ?').get(villageKey)?.total ?? 0;
-  prepare('INSERT OR REPLACE INTO activity_travco_totals (village, total) VALUES (?, ?)').run(villageKey, total);
-  // A lower total means a new push to the same village started.
+export function hasContribution(messageId, kind) {
+  ensureActivityTables();
+  return !!prepare('SELECT 1 AS x FROM activity_contrib WHERE message_id = ? AND kind = ?').get(messageId, kind);
+}
+
+function ensureDefTotals() {
+  exec(`CREATE TABLE IF NOT EXISTS activity_def_totals (call_key TEXT PRIMARY KEY, total INTEGER NOT NULL, opened_by TEXT)`);
+}
+
+// A new call for the village starts again from zero (once per call post).
+export function resetDefTotal(callKey, messageId) {
+  ensureDefTotals();
+  const row = prepare('SELECT opened_by FROM activity_def_totals WHERE call_key = ?').get(callKey);
+  if (row?.opened_by === messageId) return;
+  prepare('INSERT OR REPLACE INTO activity_def_totals (call_key, total, opened_by) VALUES (?, 0, ?)').run(callKey, messageId);
+}
+
+// How much a def call's "total sent" rose since the last post about it.
+export function defRise(callKey, total) {
+  ensureDefTotals();
+  const prev = prepare('SELECT total FROM activity_def_totals WHERE call_key = ?').get(callKey)?.total ?? 0;
+  prepare(`INSERT INTO activity_def_totals (call_key, total) VALUES (?, ?)
+           ON CONFLICT(call_key) DO UPDATE SET total = excluded.total`).run(callKey, total);
+  // A lower total means a new call the bot didn't see open.
   return total >= prev ? total - prev : total;
 }

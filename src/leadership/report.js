@@ -108,8 +108,13 @@ export function compareDiscordToGame({ members, players, memberRoleName, leaderR
   return { notOnDiscord, exempt, missingRole, roleButNotInGame, fuzzy, unsure };
 }
 
-// current/previous: [{ uid, player, population, villages }]
-export function growthSince(current, previous) {
+// current/previous: [{ uid, player, population, villages, alliance? }]
+// allianceTag: the alliance `current` belongs to. `previous` may hold the whole
+// confederation: joined/left then only look at this alliance, while growth
+// still works for someone who moved over from another one.
+export function growthSince(current, previous, allianceTag = '') {
+  const tag = String(allianceTag ?? '').toLowerCase();
+  const inTag = p => String(p.alliance ?? '').toLowerCase() === tag;
   const prevByUid = new Map(previous.map(p => [p.uid, p]));
   const curUids = new Set(current.map(p => p.uid));
   const rows = [];
@@ -117,13 +122,15 @@ export function growthSince(current, previous) {
   for (const p of current) {
     const before = prevByUid.get(p.uid);
     if (!before) { joined.push(p); continue; }
+    // A null alliance is unknown (old snapshot), not a move.
+    if (tag && before.alliance != null && !inTag(before)) joined.push(p);
     rows.push({
       ...p,
       delta: Number(p.population ?? 0) - Number(before.population ?? 0),
       villageDelta: Number(p.villages ?? 0) - Number(before.villages ?? 0),
     });
   }
-  const left = previous.filter(p => !curUids.has(p.uid));
+  const left = previous.filter(p => !curUids.has(p.uid) && (!tag || inTag(p)));
   rows.sort((a, b) => b.delta - a.delta || a.player.localeCompare(b.player));
   return {
     top: rows.filter(r => r.delta > 0).slice(0, 5),

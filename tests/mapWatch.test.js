@@ -59,3 +59,14 @@ test('farm finder: inactive players nearest first', async () => {
   const farms = findFarms({ from: { x: 0, y: 0 }, inactive, excludeTags: ['AXE'], radius: 10 });
   assert.deepEqual(farms.map(f => f.player), ['P10', 'P13']);
 });
+
+test('villages that turn Natar are not reported as enemy conquers or settles', () => {
+  const us = v(0, 0, 50, 'Us', 'AXE', 500);
+  const natar = (x, y) => v(x, y, 1, 'Natars', '', 100);
+  const prev = [us, v(1, 1, 9, 'Quitter', '', 100), v(2, 2, 50, 'Us', 'AXE', 200), natar(3, 3)];
+  const cur = [us, natar(1, 1), natar(2, 2), v(3, 3, 7, 'Enemy', 'BAD', 100), natar(4, 4)];
+  const d = diffMaps({ prev, cur, allianceTag: 'AXE', cfg });
+  assert.deepEqual(d.conquered.map(c => [c.player, c.from.player]), [['Enemy', 'Natars']]);
+  assert.deepEqual(d.settled, []);
+  assert.deepEqual(d.lost.map(l => `${l.x}|${l.y}`), ['2|2']); // our own loss still shows
+});

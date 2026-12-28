@@ -53,7 +53,6 @@ export function contributionTotals(resolver, since) {
     const uid = row.key.startsWith('name:') ? resolver.byName(row.key.slice(5)) : resolver.byId(row.key);
     addTo(push, uid, row.total);
   }
-  for (const row of contributionsSince('push', since)) addTo(push, resolver.byName(row.key), row.total);
   for (const row of contributionsSince('def', since)) addTo(def, resolver.byName(row.key), row.total);
   return { push, def };
 }

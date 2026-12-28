@@ -17,6 +17,9 @@ export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNa
   const isLeader = m => m.roleNames.some(r => leaderSet.has(r));
 
   const hidden = channels.filter(ch => ch.viewable === false);
+  // Leaders see every room, so an overwrite doesn't make them its owner; their
+  // own room is the one named after them.
+  const leaderRooms = new Set(members.filter(m => !m.bot && isLeader(m)).flatMap(roomNamesFor).filter(Boolean).map(normalizeNameForMatch));
   const ownerless = [];
   const ownedBy = new Map();
   for (const ch of channels) {
@@ -24,7 +27,7 @@ export function planRoomUpkeep({ channels, members, memberRoleName, leaderRoleNa
     const owners = ch.memberOverwriteIds
       .map(id => byId.get(id))
       .filter(m => m && !m.bot && !isLeader(m));
-    if (owners.length === 0) ownerless.push(ch);
+    if (owners.length === 0 && !leaderRooms.has(normalizeNameForMatch(ch.name))) ownerless.push(ch);
     for (const o of owners) ownedBy.set(o.id, ch);
   }
 

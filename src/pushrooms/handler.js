@@ -135,7 +135,7 @@ export async function reopenPushRoom(channel, { limit = 100 } = {}) {
       const entries = parsed.map(p => ({ amount: p.amount, ...resolveContributor(p.name, author, members) }));
       const same = before.length === entries.length && before.every((e, i) => Number(e.amount) === entries[i].amount && e.contributor_key === entries[i].key);
       if (same) continue;
-      replaceEntriesForMessage(channel.id, { id: m.id, authorId: m.author.id }, entries);
+      replaceEntriesForMessage(channel.id, { id: m.id, authorId: m.author.id, createdTimestamp: m.createdTimestamp }, entries);
       if (before.length) corrected++;
       else { recovered++; await m.react('✅').catch(() => {}); }
     }
@@ -180,7 +180,7 @@ async function recordSent(message, room, { edited = false } = {}) {
   const members = [...message.guild.members.cache.values()].map(m => ({ id: m.id, displayName: memberDisplayName(m) }));
   const author = { id: message.author.id, displayName: message.member ? memberDisplayName(message.member) : message.author.username };
   const entries = parsed.map(p => ({ amount: p.amount, ...resolveContributor(p.name, author, members) }));
-  replaceEntriesForMessage(room.channel_id, { id: message.id, authorId: message.author.id }, entries);
+  replaceEntriesForMessage(room.channel_id, { id: message.id, authorId: message.author.id, createdTimestamp: message.createdTimestamp }, entries);
   const fresh = getRoom(room.channel_id);
   const what = entries.map(e => `${fmt(e.amount)}${e.key !== author.id ? ` for ${e.name}` : ''}`).join(', ');
   await message.reply({ content: `${edited ? '✏️ Updated' : '✅ Added'} ${what}.\n${totalsLine(fresh, discordTotal(room.channel_id))}`, allowedMentions: NO_PINGS });
