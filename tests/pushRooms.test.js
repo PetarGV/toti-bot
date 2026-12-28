@@ -94,3 +94,13 @@ test('feed channel matches names with emoji', async () => {
   assert.equal(isFeedChannel({ name: '🌾push-req🌾' }, { feedChannelName: 'push-req' }), true);
   assert.equal(isFeedChannel({ name: 'push-requests-old' }, { feedChannelName: 'push-req' }), false);
 });
+
+test('entries keep the day the message was posted', async () => {
+  await setupTestDb();
+  ensurePushTables();
+  exec('DELETE FROM push_entries');
+  const posted = 1_760_000_000;
+  replaceEntriesForMessage('c1', { id: 'm9', authorId: 'a', createdTimestamp: posted * 1000 }, [{ key: 'a', name: 'A', amount: 100 }]);
+  assert.equal(leaderboard(posted).length, 1);
+  assert.equal(leaderboard(posted + 1).length, 0);
+});

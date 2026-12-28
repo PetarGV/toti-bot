@@ -73,12 +73,15 @@ export function closeRoom(channelId, by = 'leader') {
   prepare("UPDATE push_rooms SET status = 'done', closed_at = unixepoch(), closed_by = ? WHERE channel_id = ?").run(by, channelId);
 }
 
+// message.createdTimestamp (ms): when it was posted, so an edited or re-read
+// message keeps counting for the day it was sent.
 export function replaceEntriesForMessage(channelId, message, entries) {
   ensurePushTables();
   prepare('DELETE FROM push_entries WHERE message_id = ?').run(message.id);
-  const ins = prepare(`INSERT INTO push_entries (channel_id, message_id, author_id, contributor_key, contributor_name, amount)
-                       VALUES (?, ?, ?, ?, ?, ?)`);
-  for (const e of entries) ins.run(channelId, message.id, message.authorId, e.key, e.name, e.amount);
+  const ins = prepare(`INSERT INTO push_entries (channel_id, message_id, author_id, contributor_key, contributor_name, amount, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, unixepoch()))`);
+  const createdAt = message.createdTimestamp ? Math.floor(message.createdTimestamp / 1000) : null;
+  for (const e of entries) ins.run(channelId, message.id, message.authorId, e.key, e.name, e.amount, createdAt);
 }
 
 export function deleteEntriesForMessage(messageId) {

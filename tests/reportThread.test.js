@@ -87,3 +87,23 @@ test('leaders are added to a new report thread, without the ones already in it',
   await postReportThread(channel, { threadName: 'Leaders report 20.12.2026', starter: 's', texts: 'r', leaderRoleNames: ['Founder', 'Leader'] });
   assert.deepEqual(threads[0].added, ['a']);
 });
+
+test('two posts started at the same moment share one thread', async () => {
+  const { channel, sent, threads } = fakeChannel();
+  const post = texts => postReportThread(channel, { threadName: 'Map check 22.12.2026', starter: 'start', texts });
+  await Promise.all([post('map watch'), post('no growth')]);
+  assert.deepEqual(sent, ['start']);
+  assert.deepEqual(threads.map(t => t.sent), [['map watch', 'no growth']]);
+});
+
+test('a failed post does not block the next one', async () => {
+  const { channel, threads } = fakeChannel();
+  await postReportThread(channel, { threadName: 'x', starter: 's', texts: 'ok' });
+  const send = threads[0].send;
+  threads[0].send = async () => { throw new Error('boom'); };
+  const failed = postReportThread(channel, { threadName: 'x', starter: 's', texts: 'lost' });
+  await assert.rejects(failed, /boom/);
+  threads[0].send = send;
+  await postReportThread(channel, { threadName: 'x', starter: 's', texts: 'next' });
+  assert.deepEqual(threads[0].sent, ['ok', 'next']);
+});

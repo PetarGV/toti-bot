@@ -160,3 +160,23 @@ test('compareDiscordToGame keeps DISCORD_EXEMPT players out of notOnDiscord', ()
   assert.match(text, /not on Discord \(1\)/);
   assert.match(text, /Can't join Discord, not counted: Alacabacak, babus/);
 });
+
+test('growthSince with a confederation snapshot only lists this alliance as joined and left', () => {
+  const p = (uid, player, alliance) => ({ uid, player, alliance, population: 100, villages: 1 });
+  const prev = [p(1, 'Stays', 'AXE'), p(2, 'Quit', 'axe'), p(3, 'Mover', 'LGN'), p(4, 'LgnGuy', 'LGN'), p(5, 'Unknown', null), p(6, 'UnknownGone', null)];
+  const cur = [p(1, 'Stays', 'AXE'), p(3, 'Mover', 'AXE'), p(5, 'Unknown', 'AXE'), p(7, 'New', 'AXE')];
+  const g = growthSince(cur, prev, 'AXE');
+  assert.deepEqual(g.left.map(x => x.player), ['Quit']);
+  assert.deepEqual(g.joined.map(x => x.player), ['Mover', 'New']);
+  assert.equal(g.stalled.length, 3); // growth still compared for the mover
+});
+
+test("planRoomUpkeep doesn't call a leader's own room ownerless", () => {
+  const members = [m('3', '1Clown1Wannabe | FT', ['AXE', 'Leader'])];
+  const channels = [
+    { id: 'c1', name: '1clown1wannabe', position: 1, memberOverwriteIds: [] },
+    { id: 'c2', name: 'sejelf', position: 2, memberOverwriteIds: ['3'] },
+  ];
+  const plan = planRoomUpkeep({ channels, members, memberRoleName: 'AXE', leaderRoleNames: ['Leader'], roomNamesFor: x => [x.displayName, x.displayName.split('|')[0]] });
+  assert.deepEqual(plan.ownerless.map(c => c.id), ['c2']);
+});

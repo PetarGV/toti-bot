@@ -89,7 +89,7 @@ export function formatActivityReport({ allianceTag, dateLabel, scorecard, baseDa
   const lines = [
     `# 📊 ${allianceTag} activity scorecard · ${dateLabel}`,
     `${STATUS.green} ${count('green')} · ${STATUS.yellow} ${count('yellow')} · ${STATUS.red} ${count('red')} · ranked by population growth${baseDay ? ` since ${baseDay}` : ''}, best to worst.`,
-    `-# 🔴 = no growth for ${stallDays}+ days (or population dropped) and no push/def this week. 🟡 = stalled but helping, or slow growth and not helping. Push = Discord "sent" posts + Travco resources sent; def = Travco def sent.`,
+    `-# 🔴 = no growth for ${stallDays}+ days (or population dropped) and no push/def this week. 🟡 = stalled but helping, or slow growth and not helping. Push = "sent" posts in the push rooms (Travco's posts don't say who sent resources, so sends logged only on Travco are missing); def = Travco def sent (def calls + static def).`,
   ];
   if (!baseDay) lines.push(`-# Only ${historyDays} day(s) of map snapshots so far, so weekly growth isn't available yet.`);
 

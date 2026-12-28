@@ -148,8 +148,8 @@ welcome post, and the category is re-sorted alphabetically.
   deleting the message updates the tally.
 - Travco **resources sent** embeds in the same channel update the Travco total;
   the room shows Travco + Discord (a shipment reported in both counts twice).
-- At the target the room posts a closing message and is renamed `done-…`.
-  Rooms are never deleted by the bot.
+- Rooms stay open past the target until a leader runs `/pushes close`, and are
+  never deleted by the bot.
 - `/pushes leaderboard [week|month|all]` and `/pushes status` (in a room).
 
 ## Activity scorecard (Sunday 18:15, `ACTIVITY_REPORT_CRON`)
@@ -158,8 +158,8 @@ Posted in the reports channel, also on demand with `/leaders activity`.
 
 - **Ranking**: every alliance player, best to worst by population growth over the last 7 days (daily map snapshots).
 - **No-growth streak**: days in a row without growth; `ACTIVITY_STALL_DAYS` (default 3) or more flags the player.
-- **Push**: Discord "sent X" posts in push rooms plus Travco "resources sent" in the push feed (credited to the footer name; per-send amount = rise in the village's total).
-- **Def**: Travco "Update troops sent" embeds in `DEF_FEED_CHANNEL_NAME` (default `def-call`, emoji ignored), footer `NAME - Def sent: N`.
+- **Push**: "sent X" posts in the push rooms. Travco "resources sent" posts are not credited to anyone: their footer is the player the push is for, and they don't say who sent the resources. Someone who only logs sends on Travco shows no push.
+- **Def**: Travco "Update troops sent" embeds in `DEF_FEED_CHANNEL_NAME` (default `def-call`, emoji ignored) and `STATIC_DEF_CHANNEL_NAME` (default `static-def`), footer `NAME - Def sent: N`. N is the player's running total for that call, so only the rise in the call's total is added.
 - **Status**: 🔴 stalled (or population dropped) and no push/def this week; 🟡 stalled but helping, or slow growth (under a quarter of the alliance median) and not helping; 🟢 otherwise.
 - **Warn this week** lists the reds; **Red two weeks in a row** lists players red in last week's scheduled scorecard too (manual runs aren't stored).
 - Travco troop-update freshness isn't included: Travco needs a login the bot doesn't have.
@@ -174,7 +174,7 @@ For each new Travco def call in the def feed channel, the bot replies with the a
 
 ## Map watch (after each daily map fetch, `MAP_WATCH=false` turns it off)
 
-Compares the previous map with the new one and posts in the reports channel: alliance villages lost (destroyed or conquered), sharp population drops (≥`MAP_WATCH_DROP_PCT`% and ≥`MAP_WATCH_DROP_MIN`), enemies that conquered or settled within `MAP_WATCH_RADIUS` (default 15) fields of an alliance village. `FRIENDLY_TAGS` are never flagged. Posts nothing on a quiet day.
+Compares the previous map with the new one and posts in the reports channel: alliance villages lost (destroyed or conquered), sharp population drops (≥`MAP_WATCH_DROP_PCT`% and ≥`MAP_WATCH_DROP_MIN`), enemies that conquered or settled within `MAP_WATCH_RADIUS` (default 15) fields of an alliance village. `FRIENDLY_TAGS` are never flagged, nor are villages that turn Natar (deleted or abandoned accounts). Posts nothing on a quiet day.
 
 ## /farms
 

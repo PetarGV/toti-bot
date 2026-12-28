@@ -49,6 +49,8 @@ export function leadershipConfig(env = process.env) {
     // Days in a row without population growth before a player is flagged.
     stallDays: Number.parseInt(env.ACTIVITY_STALL_DAYS ?? '3', 10) || 3,
     defFeedChannelName: (env.DEF_FEED_CHANNEL_NAME ?? 'def-call').trim(),
+    // Permanent def calls; their "troops sent" posts count as def too.
+    staticDefChannelName: (env.STATIC_DEF_CHANNEL_NAME ?? 'static-def').trim(),
     pushFeedChannelName: (env.PUSH_FEED_CHANNEL_NAME ?? 'push-req').trim(),
     // Alliance core "x|y" for the player cards' distance line.
     core: parseCore(env.ALLIANCE_CORE),

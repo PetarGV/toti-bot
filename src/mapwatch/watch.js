@@ -31,6 +31,10 @@ export function keepPreviousMap() {
   return n;
 }
 
+// Natars own the villages of deleted and abandoned accounts: nobody conquered
+// or settled those.
+const NATARS_UID = 1;
+
 const lower = s => String(s ?? '').toLowerCase();
 
 // prev/cur: map rows { x, y, vid, village, uid, player, alliance, population }
@@ -57,7 +61,7 @@ export function diffMaps({ prev, cur, allianceTag, cfg = mapWatchConfig() }) {
   const settled = [];
   const conquered = [];
   for (const v of cur) {
-    if (friendly.has(lower(v.alliance))) continue;
+    if (v.uid === NATARS_UID || friendly.has(lower(v.alliance))) continue;
     const before = prevBy.get(key(v));
     if (before && before.uid === v.uid) continue;
     const n = near(v);

@@ -109,7 +109,7 @@ export async function buildLeadersReportText(guild, cfg = leadershipConfig(), no
   const noSitter = sitterText == null ? [] : playersWithoutSitter(players, parseSitterOwners(sitterText, nameById));
 
   const base = snapshotDaysAgo(7, now);
-  const growth = base ? growthSince(players, base.players) : null;
+  const growth = base ? growthSince(players, base.players, cfg.allianceTag) : null;
 
   const lastFetch = Number.parseInt(getConfig('last_fetch_at') ?? '0', 10);
   return formatLeadersReport({
