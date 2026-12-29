@@ -34,7 +34,8 @@ primary_region = "fra"   # Frankfurt — change to your closest Fly region
   ALLIANCE_CORE = "43|20"          # player cards: distance to core
   PLAYER_SUMMARY_ROOMS = "1clown1wannabe"   # weekly summary + badges go only to these rooms for now
   PUSH_ROOMS_CATEGORY_NAME = "Pushes"   # created if missing (AXE can view/post)
-  AUTO_TRANSLATE_CHANNELS = "general-game-chat,chat-def"   # non-English messages here get a quiet English reply (needs DEEPL_API_KEY secret); "" = off
+  AUTO_TRANSLATE_CHANNELS = "general-game-chat,chat-off,chat-def,scout-requests,welcome"   # non-English messages here get a quiet English reply (needs DEEPL_API_KEY secret, and TotiBot must see the channel); "" = off
+  AUTO_TRANSLATE_CATEGORIES = "Def calls,Pushes"   # same for every room in these categories, including ones opened later
   AUTO_TRANSLATE_DAILY_CHARS = "15000"   # most characters a day sent to DeepL for this
   REPORT_TZ = "Europe/Sofia"
   AUTO_DEPLOY_COMMANDS = "true"

@@ -81,6 +81,20 @@ test('threads count as their parent channel', async () => {
   assert.equal(m.replies.length, 1);
 });
 
+test('rooms in a listed category are covered, other categories are not', async () => {
+  const e = { DEEPL_API_KEY: 'k', AUTO_TRANSLATE_CATEGORIES: 'Def calls,Pushes' };
+  const run = async (category) => {
+    const m = msg(SERBIAN, { channel: { name: 'def-27-19', parent: { name: category } } });
+    await handleAutoTranslate(m, { env: e });
+    return m.replies.length;
+  };
+  assert.equal(await run('Def calls'), 1);
+  assert.equal(await run('Def calls 2'), 1);
+  assert.equal(await run('Pushes'), 1);
+  assert.equal(await run('Personal rooms AXE 1'), 0);
+  assert.equal(await run(undefined), 0);
+});
+
 test('stays quiet when DeepL says English, changes nothing, or fails', async () => {
   mockDeepl('Zorp blarg', 'EN');
   const a = msg('zorp blarg');

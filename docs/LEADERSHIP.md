@@ -295,8 +295,10 @@ player is listed from their fastest village. Lines with a TS show `TS 300%`.
 
 Messages in another language get a silent reply with the English text, only in
 the channels listed in `AUTO_TRANSLATE_CHANNELS` (comma separated, emoji in
-channel names don't matter, threads count as their channel). Empty = off. Needs
-the `DEEPL_API_KEY` secret and Send Messages + Read Message History there.
+channel names don't matter, threads count as their channel), and in every room
+of the categories in `AUTO_TRANSLATE_CATEGORIES`, also rooms opened later
+("Def calls" covers "Def calls 2"). Both empty = off. Needs the `DEEPL_API_KEY`
+secret and View Channel + Send Messages + Read Message History there.
 
 - Plainly English messages are recognised locally and never sent to DeepL.
   Everything else is, so don't list channels with private information.

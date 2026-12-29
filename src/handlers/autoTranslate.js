@@ -1,6 +1,7 @@
 // Automatic translation: a message in another language, in one of the
-// AUTO_TRANSLATE_CHANNELS, gets a quiet reply with the English text.
-// Nothing happens in channels that aren't listed.
+// AUTO_TRANSLATE_CHANNELS or any channel of the AUTO_TRANSLATE_CATEGORIES
+// (rooms opened for each call), gets a quiet reply with the English text.
+// Nothing happens anywhere else.
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { looseName } from '../pushrooms/handler.js';
@@ -28,15 +29,26 @@ export function _resetAutoTranslate() {
 export function autoTranslateConfig(env = process.env) {
   const daily = Number.parseInt(env.AUTO_TRANSLATE_DAILY_CHARS ?? '', 10);
   return {
-    channels: (env.AUTO_TRANSLATE_CHANNELS ?? '').split(',').map(looseName).filter(Boolean),
+    channels: looseList(env.AUTO_TRANSLATE_CHANNELS),
+    categories: looseList(env.AUTO_TRANSLATE_CATEGORIES),
     dailyChars: Number.isInteger(daily) && daily >= 0 ? daily : DEFAULT_DAILY_CHARS,
   };
 }
 
-// A thread counts as part of the channel it hangs under.
-function inListedChannel(channel, channels) {
-  const name = channel?.isThread?.() ? channel.parent?.name : channel?.name;
-  return !!name && channels.includes(looseName(name));
+function looseList(raw) {
+  return (raw ?? '').split(',').map(looseName).filter(Boolean);
+}
+
+// A thread counts as part of the channel it hangs under. A category covers its
+// overflow series too: "Def calls" also means "Def calls 2".
+function isListed(channel, cfg) {
+  const home = channel?.isThread?.() ? channel.parent : channel;
+  if (!home?.name) return false;
+  if (cfg.channels.includes(looseName(home.name))) return true;
+  const category = home.parent?.name;
+  if (!category) return false;
+  return cfg.categories.includes(looseName(category))
+    || cfg.categories.includes(looseName(category.replace(/\s+\d+\s*$/, '')));
 }
 
 function canReply(channel) {
@@ -57,9 +69,9 @@ function spend(chars, limit, now) {
 export async function handleAutoTranslate(message, { env = process.env, now = new Date() } = {}) {
   const cfg = autoTranslateConfig(env);
   const apiKey = env.DEEPL_API_KEY;
-  if (!cfg.channels.length || !apiKey) return;
+  if ((!cfg.channels.length && !cfg.categories.length) || !apiKey) return;
   if (!message.guild || message.author?.bot || message.webhookId || message.system) return;
-  if (!inListedChannel(message.channel, cfg.channels)) return;
+  if (!isListed(message.channel, cfg)) return;
 
   // cleanContent shows names instead of raw <@id> mentions
   const text = (message.cleanContent ?? message.content ?? '').trim();
