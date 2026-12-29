@@ -1,0 +1,129 @@
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { MessageFlags } from 'discord.js';
+import { handleAutoTranslate, handleAutoTranslateDelete, _resetAutoTranslate } from '../../src/handlers/autoTranslate.js';
+import { needsTranslation } from '../../src/utils/translation/english.js';
+import { translationCache } from '../../src/utils/translation/cache.js';
+import { _resetRateLimit } from '../../src/utils/translation/rateLimit.js';
+
+const env = { DEEPL_API_KEY: 'k', AUTO_TRANSLATE_CHANNELS: 'general-game-chat, chat-def' };
+const originalFetch = globalThis.fetch;
+let calls;
+
+function mockDeepl(text, lang, status = 200) {
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(JSON.stringify({ translations: [{ text, detected_source_language: lang }] }), { status });
+  };
+}
+
+beforeEach(() => {
+  calls = 0;
+  translationCache.clear();
+  _resetRateLimit();
+  _resetAutoTranslate();
+  mockDeepl('Can someone send troops?', 'SR');
+});
+afterEach(() => { globalThis.fetch = originalFetch; });
+
+function msg(content, { id = 'm1', channel = { name: '💬general-game-chat💬' }, author = { id: 'u1' }, canSend = true, ...rest } = {}) {
+  const m = {
+    id, content, author, guild: {}, replies: [], deleted: 0,
+    channel: { id: 'c1', isThread: () => false, permissionsFor: () => ({ has: () => canSend }), ...channel },
+    async reply(p) { m.replies.push(p); return { delete: async () => { m.deleted++; } }; },
+    ...rest,
+  };
+  return m;
+}
+const SERBIAN = 'da li neko moze da mi posalje trupe';
+
+test('needsTranslation: English chat stays local, other languages do not', () => {
+  for (const s of ['ok thanks', 'gg wp bro', 'I will send def in 5 min', 'need 2k praets at 43|20 asap', 'who is online now?',
+    'anyone can snipe between waves', 'incoming on Twix capital, 4 waves, 21:03:11', 'sent 5000', 'lol', '43|20',
+    'https://ts8.x1.europe.travian.com/karte.php?x=1&y=2', '<@123> <:axe:456>', '']) {
+    assert.equal(needsTranslation(s), false, s);
+  }
+  for (const s of [SERBIAN, 'Wer kann mir Truppen schicken?', 'ich komme heute abend', 'может кто-нибудь помочь', 'Ще пратя войски довечера',
+    'shte pratq voiski dovechera', 'Bana asker gönderir misiniz', 'merci beaucoup', 'hvem kan sende tropper i aften',
+    'Kan iemand graan sturen', 'Am trimis trupe acum', 'potrzebuję surowców na jutro']) {
+    assert.equal(needsTranslation(s), true, s);
+  }
+});
+
+test('replies silently with the English text', async () => {
+  const m = msg(SERBIAN);
+  await handleAutoTranslate(m, { env });
+  assert.equal(m.replies.length, 1);
+  assert.equal(m.replies[0].content, '🌐 Can someone send troops?\n-# Translated from Serbian');
+  assert.deepEqual(m.replies[0].allowedMentions, { parse: [], repliedUser: false });
+  assert.ok(m.replies[0].flags & MessageFlags.SuppressNotifications);
+});
+
+test('does nothing outside listed channels, for bots, or when off', async () => {
+  const cases = [
+    [msg(SERBIAN, { channel: { name: 'lntn' } }), env],
+    [msg(SERBIAN, { author: { id: 'b', bot: true } }), env],
+    [msg(SERBIAN, { webhookId: 'w' }), env],
+    [msg(SERBIAN, { canSend: false }), env],
+    [msg(SERBIAN), { DEEPL_API_KEY: 'k' }],
+    [msg(SERBIAN), { AUTO_TRANSLATE_CHANNELS: 'general-game-chat' }],
+  ];
+  for (const [m, e] of cases) {
+    await handleAutoTranslate(m, { env: e });
+    assert.equal(m.replies.length, 0);
+  }
+  assert.equal(calls, 0);
+});
+
+test('threads count as their parent channel', async () => {
+  const m = msg(SERBIAN, { channel: { name: 'some topic', isThread: () => true, parent: { name: 'chat-def' } } });
+  await handleAutoTranslate(m, { env });
+  assert.equal(m.replies.length, 1);
+});
+
+test('rooms in a listed category are covered, other categories are not', async () => {
+  const e = { DEEPL_API_KEY: 'k', AUTO_TRANSLATE_CATEGORIES: 'Def calls,Pushes' };
+  const run = async (category) => {
+    const m = msg(SERBIAN, { channel: { name: 'def-27-19', parent: { name: category } } });
+    await handleAutoTranslate(m, { env: e });
+    return m.replies.length;
+  };
+  assert.equal(await run('Def calls'), 1);
+  assert.equal(await run('Def calls 2'), 1);
+  assert.equal(await run('Pushes'), 1);
+  assert.equal(await run('Personal rooms AXE 1'), 0);
+  assert.equal(await run(undefined), 0);
+});
+
+test('stays quiet when DeepL says English, changes nothing, or fails', async () => {
+  mockDeepl('Zorp blarg', 'EN');
+  const a = msg('zorp blarg');
+  await handleAutoTranslate(a, { env });
+  mockDeepl('Twix Lntn', 'DE');
+  const b = msg('twix lntn');
+  await handleAutoTranslate(b, { env });
+  mockDeepl('', 'DE', 456);
+  const c = msg(SERBIAN);
+  await handleAutoTranslate(c, { env });
+  assert.equal(calls, 3);
+  assert.equal(a.replies.length + b.replies.length + c.replies.length, 0);
+});
+
+test('daily character limit stops sending and resets the next day', async () => {
+  const e = { ...env, AUTO_TRANSLATE_DAILY_CHARS: '40' };
+  const day1 = new Date('2026-12-29T10:00:00Z');
+  await handleAutoTranslate(msg(SERBIAN), { env: e, now: day1 });
+  await handleAutoTranslate(msg(`${SERBIAN} molim`), { env: e, now: day1 });
+  assert.equal(calls, 1);
+  await handleAutoTranslate(msg('moze li neko pomoci'), { env: e, now: new Date('2026-12-30T10:00:00Z') });
+  assert.equal(calls, 2);
+});
+
+test('deleting the original deletes the translation once', async () => {
+  const m = msg(SERBIAN);
+  await handleAutoTranslate(m, { env });
+  await handleAutoTranslateDelete({ id: 'm1' });
+  await handleAutoTranslateDelete({ id: 'm1' });
+  await handleAutoTranslateDelete({ id: 'other' });
+  assert.equal(m.deleted, 1);
+});
