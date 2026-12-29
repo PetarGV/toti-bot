@@ -64,6 +64,11 @@ const leadersCommand = new SlashCommandBuilder()
     s.setName('travco-threads')
       .setDescription('Move the Travco posts already in the feed channels into one room per call')
       .addIntegerOption(o => o.setName('limit').setDescription('Messages to look at per channel (default 100)').setMinValue(1).setMaxValue(100))
+  )
+  .addSubcommand(s =>
+    s.setName('translate-today')
+      .setDescription("Post today's non-English messages of a channel in English, as one silent post")
+      .addChannelOption(o => o.setName('channel').setDescription('Channel (default: this one)').addChannelTypes(ChannelType.GuildText))
   );
 
 const playerCommand = new SlashCommandBuilder()

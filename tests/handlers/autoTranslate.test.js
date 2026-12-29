@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { MessageFlags } from 'discord.js';
-import { handleAutoTranslate, handleAutoTranslateDelete, _resetAutoTranslate } from '../../src/handlers/autoTranslate.js';
+import { translateToday, handleAutoTranslate, handleAutoTranslateDelete, _resetAutoTranslate } from '../../src/handlers/autoTranslate.js';
 import { needsTranslation } from '../../src/utils/translation/english.js';
 import { translationCache } from '../../src/utils/translation/cache.js';
 import { _resetRateLimit } from '../../src/utils/translation/rateLimit.js';
@@ -54,7 +54,7 @@ test('replies silently with the English text', async () => {
   const m = msg(SERBIAN);
   await handleAutoTranslate(m, { env });
   assert.equal(m.replies.length, 1);
-  assert.equal(m.replies[0].content, '🌐 Can someone send troops?\n-# Translated from Serbian');
+  assert.equal(m.replies[0].content, '🌐 Can someone send troops?\n-# Automatic translation');
   assert.deepEqual(m.replies[0].allowedMentions, { parse: [], repliedUser: false });
   assert.ok(m.replies[0].flags & MessageFlags.SuppressNotifications);
 });
@@ -126,4 +126,48 @@ test('deleting the original deletes the translation once', async () => {
   await handleAutoTranslateDelete({ id: 'm1' });
   await handleAutoTranslateDelete({ id: 'other' });
   assert.equal(m.deleted, 1);
+});
+
+function channelWith(list) {
+  const posts = [];
+  return {
+    posts, id: 'c1', isThread: () => false, guild: { members: { me: { id: 'bot' } } }, permissionsFor: () => ({ has: () => true }),
+    messages: { fetch: async ({ before } = {}) => new Map([...list].reverse().filter(m => !before || m.id < before).slice(0, 100).map(m => [m.id, m])) },
+    send: async p => { posts.push(p); },
+  };
+}
+let nextId = 100;
+const past = (content, at, extra = {}) => {
+  const id = String(nextId++);
+  return { id, content, createdTimestamp: Date.parse(at), author: { id: 'u1', username: 'jelic' }, member: { displayName: 'Jelic_76' }, url: `https://discord.com/channels/1/2/${id}`, ...extra };
+};
+const today = { env, now: new Date('2026-12-29T10:00:00Z'), timeZone: 'Europe/Sofia' };
+
+test('translateToday puts today\'s messages in one silent post and skips them next time', async () => {
+  const list = [
+    past(SERBIAN, '2026-12-28T21:59:00Z'),            // 23:59 yesterday in Sofia
+    past(`${SERBIAN} brate`, '2026-12-28T22:01:00Z'), // 00:01 today in Sofia
+    past('who is online now?', '2026-12-29T08:00:00Z'),
+    past(SERBIAN, '2026-12-29T09:09:00Z'),
+  ];
+  const already = past('nemoze ga izbrisati', '2026-12-29T09:20:00Z');
+  list.push(already, past('🌐 It cannot', '2026-12-29T09:21:00Z', { author: { id: 'bot', bot: true }, reference: { messageId: already.id } }));
+  const ch = channelWith(list);
+  assert.equal(await translateToday(ch, today), 2);
+  assert.equal(ch.posts.length, 1);
+  assert.match(ch.posts[0].content, /^🌐 \*\*Today's messages in English\*\*\n\[00:01\]\(<https.*>\) \*\*Jelic\\_76:\*\* Can someone send troops\?\n\[11:09\]/);
+  assert.ok(ch.posts[0].flags & MessageFlags.SuppressNotifications);
+
+  list.push(past(ch.posts[0].content, '2026-12-29T10:00:00Z', { author: { id: 'bot', bot: true } }));
+  assert.equal(await translateToday(ch, today), 0);
+  assert.equal(ch.posts.length, 1);
+});
+
+test('translateToday reads past 100 messages and splits long posts under 2000 characters', async () => {
+  mockDeepl('x'.repeat(300), 'SR');
+  const list = Array.from({ length: 150 }, (_, i) => past(i < 20 ? `${SERBIAN} broj${'a'.repeat(i)}` : 'ok thanks', '2026-12-29T09:00:00Z'));
+  const ch = channelWith(list);
+  assert.equal(await translateToday(ch, today), 20);
+  assert.ok(ch.posts.length > 1);
+  assert.ok(ch.posts.every(p => p.content.length <= 2000 && p.content.startsWith('🌐')));
 });
