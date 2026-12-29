@@ -297,10 +297,15 @@ Messages in another language get a silent reply with the English text, only in
 the channels listed in `AUTO_TRANSLATE_CHANNELS` (comma separated, emoji in
 channel names don't matter, threads count as their channel), and in every room
 of the categories in `AUTO_TRANSLATE_CATEGORIES`, also rooms opened later
-("Def calls" covers "Def calls 2"). Both empty = off. Needs the `DEEPL_API_KEY`
-secret and View Channel + Send Messages + Read Message History there.
+("Def calls" covers "Def calls 2"). Both empty = off. Needs a key
+(below) and View Channel + Send Messages + Read Message History there.
 
-- Plainly English messages are recognised locally and never sent to DeepL.
+- With the `ANTHROPIC_API_KEY` secret, Claude (`AUTO_TRANSLATE_MODEL`, default
+  `claude-haiku-5-5`) translates, with Travian terms in its instructions and up
+  to 6 earlier messages from the last hour as context. If it fails, or without
+  that key, DeepL (`DEEPL_API_KEY`) does. `/translate` and flag reactions always
+  use DeepL.
+- Plainly English messages are recognised locally and never sent to either.
   Everything else is, so don't list channels with private information.
 - At most `AUTO_TRANSLATE_DAILY_CHARS` characters a day (default 15000, counted
   from zero again after a restart) so `/translate` and flag reactions keep some
