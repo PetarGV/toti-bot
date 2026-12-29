@@ -305,5 +305,8 @@ secret and View Channel + Send Messages + Read Message History there.
 - At most `AUTO_TRANSLATE_DAILY_CHARS` characters a day (default 15000, counted
   from zero again after a restart) so `/translate` and flag reactions keep some
   of the DeepL allowance.
+- `/leaders translate-today [channel]` posts the English text of today's earlier
+  messages as one silent post in that channel. Running it again only adds what
+  isn't translated yet.
 - Deleting the original message deletes the translation (until a restart).
   Edits are not translated again.

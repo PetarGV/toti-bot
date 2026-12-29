@@ -3,6 +3,8 @@ import { runActivityReport } from '../jobs/activity.js';
 import { callStats } from '../defhelper/store.js';
 import { logger } from '../utils/logger.js';
 import { backfillTravcoThreads } from '../travcothreads/handler.js';
+import { translateToday } from './autoTranslate.js';
+import { leadershipConfig } from '../leadership/config.js';
 import { syncTravco } from '../travco/sync.js';
 
 export async function handleLeadersCommand(interaction) {
@@ -37,6 +39,11 @@ export async function handleLeadersCommand(interaction) {
         ? `• <#${r.channel.id}>: skipped, TotiBot is missing ${r.missing.join(', ')}`
         : `• <#${r.channel.id}>: moved ${r.moved} Travco post${r.moved === 1 ? '' : 's'}`);
       return interaction.editReply({ content: `🛡️ **Travco calls**\n${lines.join('\n')}` });
+    }
+    if (sub === 'translate-today') {
+      const channel = interaction.options.getChannel('channel') ?? interaction.channel;
+      const count = await translateToday(channel, { timeZone: leadershipConfig().timezone });
+      return interaction.editReply({ content: count ? `✅ Translated ${count} message${count === 1 ? '' : 's'} from today in <#${channel.id}>.` : `Nothing left to translate from today in <#${channel.id}>.` });
     }
     if (sub === 'activity') {
       const { channel, scorecard } = await runActivityReport(interaction.client);
