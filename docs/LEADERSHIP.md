@@ -290,3 +290,18 @@ player is listed from their fastest village. Lines with a TS show `TS 300%`.
   daily map fetch. `/leaders travco-sync` fetches now (reply only you see).
 - Data is kept in `travco_villages` (per village, hidden; nothing is posted).
   Only villages whose owners keep Travco updated have a TS value.
+
+## Automatic translation (`AUTO_TRANSLATE_CHANNELS`)
+
+Messages in another language get a silent reply with the English text, only in
+the channels listed in `AUTO_TRANSLATE_CHANNELS` (comma separated, emoji in
+channel names don't matter, threads count as their channel). Empty = off. Needs
+the `DEEPL_API_KEY` secret and Send Messages + Read Message History there.
+
+- Plainly English messages are recognised locally and never sent to DeepL.
+  Everything else is, so don't list channels with private information.
+- At most `AUTO_TRANSLATE_DAILY_CHARS` characters a day (default 15000, counted
+  from zero again after a restart) so `/translate` and flag reactions keep some
+  of the DeepL allowance.
+- Deleting the original message deletes the translation (until a restart).
+  Edits are not translated again.

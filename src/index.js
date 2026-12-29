@@ -20,6 +20,7 @@ import { startHealthServer, stopHealthServer } from './server/health.js';
 import { routeCommand, routeButton, routeModal, routeSelect, routeAutocomplete } from './handlers/router.js';
 import { handleGuildMemberAdd, handleGuildMemberRemove } from './handlers/onboarding.js';
 import { handleTranslateReaction } from './handlers/translateReaction.js';
+import { handleAutoTranslate, handleAutoTranslateDelete } from './handlers/autoTranslate.js';
 import { handleScoutReportMessage } from './handlers/scoutReportUpload.js';
 import { refreshOpenCalls } from './handlers/calls.js';
 import cron from 'node-cron';
@@ -234,6 +235,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (isEnabled('pushrooms')) {
     handlePushMessage(message).catch(err => logger.error('Push room message failed:', err));
   }
+  handleAutoTranslate(message).catch(err => logger.error('Auto-translate failed:', err));
   try {
     await handleScoutReportMessage(message);
   } catch (err) {
@@ -258,6 +260,7 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 });
 
 client.on(Events.MessageDelete, (message) => {
+  handleAutoTranslateDelete(message).catch(err => logger.error('Auto-translate delete failed:', err));
   if (!isEnabled('pushrooms')) return;
   handlePushMessageDelete(message).catch(err => logger.error('Push room delete failed:', err));
 });
