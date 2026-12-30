@@ -8,11 +8,15 @@ import { looseName } from '../pushrooms/handler.js';
 import { DeeplError, translate } from '../utils/translation/deepl.js';
 import { LruCache, cacheKeyFor, translationCache } from '../utils/translation/cache.js';
 import { checkRateLimit } from '../utils/translation/rateLimit.js';
+import { translateWithClaude } from '../utils/translation/claude.js';
 import { needsTranslation } from '../utils/translation/english.js';
 
 const TARGET = 'EN-GB';
 const MAX_CHARS = 1500;
 const MAX_REPLY = 1900;
+const EARLIER_MESSAGES = 6;
+const EARLIER_MAX_AGE_MS = 60 * 60_000;
+const DEFAULT_MODEL = 'claude-haiku-5-5';
 const MAX_PAGES = 10;
 const DEFAULT_DAILY_CHARS = 15_000;
 
@@ -30,6 +34,9 @@ export function autoTranslateConfig(env = process.env) {
   return {
     channels: looseList(env.AUTO_TRANSLATE_CHANNELS),
     categories: looseList(env.AUTO_TRANSLATE_CATEGORIES),
+    claudeKey: env.ANTHROPIC_API_KEY || null,
+    model: (env.AUTO_TRANSLATE_MODEL ?? '').trim() || DEFAULT_MODEL,
+    deeplKey: env.DEEPL_API_KEY || null,
     dailyChars: Number.isInteger(daily) && daily >= 0 ? daily : DEFAULT_DAILY_CHARS,
   };
 }
@@ -66,19 +73,44 @@ function spend(chars, limit, now) {
 }
 
 // English text for a message, or null when there is nothing to post: already
-// English, nothing changed, over a limit, or DeepL failed.
-async function toEnglish(text, { cfg, apiKey, now, limitUser = null }) {
-  const key = cacheKeyFor(TARGET, text);
-  let result = translationCache.get(key);
-  if (!result) {
+// English, nothing changed, over a limit, or the service failed. Claude does it
+// when ANTHROPIC_API_KEY is set; DeepL is the backup, or does it alone.
+async function toEnglish(text, { cfg, now, name, earlier, limitUser = null }) {
+  const key = cacheKeyFor(`auto:${cfg.claudeKey ? cfg.model : 'deepl'}`, text);
+  let english = translationCache.get(key);
+  if (english === undefined) {
     // Own bucket: automatic translations don't eat a member's /translate limit
     if (limitUser && !checkRateLimit(`auto:${limitUser}`).allowed) return null;
     if (!spend(text.length, cfg.dailyChars, now)) {
       logger.warn('auto-translate daily character limit reached:', cfg.dailyChars);
       return null;
     }
+    english = await askClaude(text, { cfg, name, earlier });
+    if (english === undefined) english = await askDeepl(text, cfg);
+    else translationCache.set(key, english);
+  }
+  if (!english || english.trim().toLowerCase() === text.toLowerCase()) return null;
+  return english;
+}
+
+// undefined = no answer from this service
+async function askClaude(text, { cfg, name, earlier }) {
+  if (!cfg.claudeKey) return undefined;
+  try {
+    return await translateWithClaude({ text, name, earlier: await earlier(), apiKey: cfg.claudeKey, model: cfg.model });
+  } catch (err) {
+    logger.warn('auto-translate Claude failure:', err.message);
+    return undefined;
+  }
+}
+
+async function askDeepl(text, cfg) {
+  if (!cfg.deeplKey) return null;
+  const key = cacheKeyFor(TARGET, text);
+  let result = translationCache.get(key);
+  if (!result) {
     try {
-      result = await translate({ text, targetLang: TARGET, apiKey });
+      result = await translate({ text, targetLang: TARGET, apiKey: cfg.deeplKey });
       translationCache.set(key, result);
     } catch (err) {
       if (err instanceof DeeplError) logger.warn('auto-translate DeepL failure:', err.kind, err.message);
@@ -86,29 +118,47 @@ async function toEnglish(text, { cfg, apiKey, now, limitUser = null }) {
       return null;
     }
   }
+  return result.detectedSourceLang.toUpperCase().startsWith('EN') ? null : result.translation;
+}
 
-  const source = result.detectedSourceLang.toUpperCase();
-  if (source.startsWith('EN')) return null;
-  if (result.translation.trim().toLowerCase() === text.toLowerCase()) return null;
-  return result.translation;
+const nameOf = m => m.member?.displayName ?? m.author?.username ?? '?';
+const textOf = m => (m.cleanContent ?? m.content ?? '').trim();
+
+// What was said just before, oldest first, so "da, posalji" makes sense.
+function contextFrom(messages, message) {
+  return messages
+    .filter(m => !m.author?.bot && textOf(m) && message.createdTimestamp - m.createdTimestamp < EARLIER_MAX_AGE_MS)
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+    .slice(-EARLIER_MESSAGES)
+    .map(m => ({ name: nameOf(m), text: textOf(m).slice(0, 300) }));
+}
+
+async function fetchEarlier(message) {
+  try {
+    return contextFrom([...(await message.channel.messages.fetch({ before: message.id, limit: EARLIER_MESSAGES * 2 })).values()], message);
+  } catch (err) {
+    logger.debug('auto-translate context fetch failed:', err.message);
+    return [];
+  }
 }
 
 export async function handleAutoTranslate(message, { env = process.env, now = new Date() } = {}) {
   const cfg = autoTranslateConfig(env);
-  const apiKey = env.DEEPL_API_KEY;
-  if ((!cfg.channels.length && !cfg.categories.length) || !apiKey) return;
+  if ((!cfg.channels.length && !cfg.categories.length) || !(cfg.claudeKey || cfg.deeplKey)) return;
   if (!message.guild || message.author?.bot || message.webhookId || message.system) return;
   if (!isListed(message.channel, cfg)) return;
 
   // cleanContent shows names instead of raw <@id> mentions
-  const text = (message.cleanContent ?? message.content ?? '').trim();
+  const text = textOf(message);
   if (!text || text.length > MAX_CHARS || !needsTranslation(message.content ?? text)) return;
   if (!canReply(message.channel)) {
     logger.warn('auto-translate cannot reply in channel:', message.channel.id);
     return;
   }
 
-  const english = await toEnglish(text, { cfg, apiKey, now, limitUser: message.author.id });
+  const english = await toEnglish(text, {
+    cfg, now, name: nameOf(message), earlier: () => fetchEarlier(message), limitUser: message.author.id,
+  });
   if (!english) return;
 
   try {
@@ -145,10 +195,9 @@ function format(translation) {
 // one channel, as one silent post instead of a reply under each. Messages the
 // bot translated before (a reply, or a line in an earlier post) are skipped.
 export async function translateToday(channel, { env = process.env, now = new Date(), timeZone = 'UTC' } = {}) {
-  const apiKey = env.DEEPL_API_KEY;
-  if (!apiKey) throw new Error('DEEPL_API_KEY is not set.');
-  if (!canReply(channel)) throw new Error('TotiBot needs View Channel, Send Messages and Read Message History there.');
   const cfg = autoTranslateConfig(env);
+  if (!cfg.claudeKey && !cfg.deeplKey) throw new Error('Neither ANTHROPIC_API_KEY nor DEEPL_API_KEY is set.');
+  if (!canReply(channel)) throw new Error('TotiBot needs View Channel, Send Messages and Read Message History there.');
   const dayOf = ts => new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' }).format(ts);
   const today = dayOf(now);
 
@@ -173,12 +222,14 @@ export async function translateToday(channel, { env = process.env, now = new Dat
   const lines = [];
   for (const m of messages) {
     if (m.author?.bot || m.webhookId || m.system || done.has(m.id)) continue;
-    const text = (m.cleanContent ?? m.content ?? '').trim();
+    const text = textOf(m);
     if (!text || text.length > MAX_CHARS || !needsTranslation(m.content ?? text)) continue;
-    const english = await toEnglish(text, { cfg, apiKey, now });
+    const english = await toEnglish(text, {
+      cfg, now, name: nameOf(m), earlier: async () => contextFrom(messages.filter(o => o.createdTimestamp < m.createdTimestamp), m),
+    });
     if (!english) continue;
     const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(m.createdTimestamp);
-    const name = escapeMarkdown(m.member?.displayName ?? m.author.username ?? '?');
+    const name = escapeMarkdown(nameOf(m));
     lines.push(`[${time}](<${m.url}>) **${name}:** ${english.replace(/\s*\n\s*/g, ' ')}`.slice(0, MAX_REPLY));
   }
 

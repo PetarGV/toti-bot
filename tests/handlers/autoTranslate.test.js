@@ -171,3 +171,55 @@ test('translateToday reads past 100 messages and splits long posts under 2000 ch
   assert.ok(ch.posts.length > 1);
   assert.ok(ch.posts.every(p => p.content.length <= 2000 && p.content.startsWith('🌐')));
 });
+
+function mockClaude(answer, { status = 200, stop = 'end_turn' } = {}) {
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('deepl')) { calls++; return new Response(JSON.stringify({ translations: [{ text: 'from deepl', detected_source_language: 'SL' }] })); }
+    sent.push(JSON.parse(init.body));
+    const body = status === 200
+      ? { id: 'x', type: 'message', role: 'assistant', model: 'm', stop_reason: stop, usage: {}, content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: JSON.stringify(answer) }] }
+      : { type: 'error', error: { type: 'invalid_request_error', message: 'no' } };
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return sent;
+}
+const claudeEnv = { ...env, ANTHROPIC_API_KEY: 'a' };
+
+test('with an Anthropic key Claude translates, with earlier chat as context', async () => {
+  const sent = mockClaude({ already_english: false, translation: "What's up, bot" });
+  const at = Date.parse('2026-12-29T09:48:00Z');
+  const before = [
+    { id: '1', author: { username: 'old' }, content: 'too old', createdTimestamp: at - 2 * 3600_000 },
+    { id: '2', author: { username: 'twix' }, content: 'incoming <b>', createdTimestamp: at - 60_000 },
+    { id: '3', author: { username: 'TotiBot', bot: true }, content: '🌐 hi', createdTimestamp: at - 30_000 },
+  ];
+  const m = msg('desi bote', { createdTimestamp: at, member: { displayName: 'Obsession' } });
+  m.channel.messages = { fetch: async () => new Map(before.map(b => [b.id, b])) };
+  await handleAutoTranslate(m, { env: claudeEnv });
+  assert.match(m.replies[0].content, /What's up, bot/);
+  assert.equal(calls, 0);
+  assert.equal(sent[0].model, 'claude-haiku-5-5');
+  const prompt = sent[0].messages[0].content;
+  assert.equal(prompt, '<earlier>\ntwix: incoming ‹b›\n</earlier>\n<message from="Obsession">\ndesi bote\n</message>');
+});
+
+test('Claude says already English: no reply, no DeepL, answer cached', async () => {
+  const sent = mockClaude({ already_english: true, translation: '' });
+  const a = msg(SERBIAN);
+  await handleAutoTranslate(a, { env: claudeEnv });
+  await handleAutoTranslate(a, { env: claudeEnv });
+  assert.equal(a.replies.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(calls, 0);
+});
+
+test('DeepL takes over when Claude errors or refuses', async () => {
+  for (const opts of [{ status: 400 }, { stop: 'refusal' }, { stop: 'max_tokens' }]) {
+    translationCache.clear();
+    mockClaude({ already_english: false, translation: 'x' }, opts);
+    const m = msg(SERBIAN);
+    await handleAutoTranslate(m, { env: claudeEnv });
+    assert.match(m.replies[0].content, /from deepl/);
+  }
+});
