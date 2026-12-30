@@ -1,7 +1,8 @@
 // Automatic translation: a message in another language, in one of the
 // AUTO_TRANSLATE_CHANNELS or any channel of the AUTO_TRANSLATE_CATEGORIES
 // (rooms opened for each call), gets a quiet reply with the English text.
-// Nothing happens anywhere else.
+// AUTO_TRANSLATE_CHANNELS="*" means every channel TotiBot can see, except the
+// channels and categories in AUTO_TRANSLATE_EXCEPT.
 import { MessageFlags, PermissionFlagsBits, escapeMarkdown } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { looseName } from '../pushrooms/handler.js';
@@ -32,8 +33,10 @@ export function _resetAutoTranslate() {
 export function autoTranslateConfig(env = process.env) {
   const daily = Number.parseInt(env.AUTO_TRANSLATE_DAILY_CHARS ?? '', 10);
   return {
+    everywhere: (env.AUTO_TRANSLATE_CHANNELS ?? '').split(',').some(c => c.trim() === '*'),
     channels: looseList(env.AUTO_TRANSLATE_CHANNELS),
     categories: looseList(env.AUTO_TRANSLATE_CATEGORIES),
+    except: looseList(env.AUTO_TRANSLATE_EXCEPT),
     claudeKey: env.ANTHROPIC_API_KEY || null,
     model: (env.AUTO_TRANSLATE_MODEL ?? '').trim() || DEFAULT_MODEL,
     deeplKey: env.DEEPL_API_KEY || null,
@@ -46,15 +49,23 @@ function looseList(raw) {
 }
 
 // A thread counts as part of the channel it hangs under. A category covers its
-// overflow series too: "Def calls" also means "Def calls 2".
+// overflow series too: "Def calls" also means "Def calls 2", and "Personal
+// rooms" means "Personal rooms AXE 1".
 function isListed(channel, cfg) {
   const home = channel?.isThread?.() ? channel.parent : channel;
   if (!home?.name) return false;
-  if (cfg.channels.includes(looseName(home.name))) return true;
-  const category = home.parent?.name;
-  if (!category) return false;
-  return cfg.categories.includes(looseName(category))
-    || cfg.categories.includes(looseName(category.replace(/\s+\d+\s*$/, '')));
+  const name = looseName(home.name);
+  const category = home.parent?.name ?? '';
+  if (cfg.everywhere) return !cfg.except.includes(name) && !inCategories(category, cfg.except, { series: true });
+  return cfg.channels.includes(name) || inCategories(category, cfg.categories);
+}
+
+function inCategories(category, list, { series = false } = {}) {
+  const name = looseName(category);
+  if (!name) return false;
+  return list.includes(name)
+    || list.includes(looseName(category.replace(/\s+\d+\s*$/, '')))
+    || (series && /\d\s*$/.test(category) && list.some(c => name.startsWith(c)));
 }
 
 function canReply(channel) {
@@ -144,7 +155,7 @@ async function fetchEarlier(message) {
 
 export async function handleAutoTranslate(message, { env = process.env, now = new Date() } = {}) {
   const cfg = autoTranslateConfig(env);
-  if ((!cfg.channels.length && !cfg.categories.length) || !(cfg.claudeKey || cfg.deeplKey)) return;
+  if ((!cfg.everywhere && !cfg.channels.length && !cfg.categories.length) || !(cfg.claudeKey || cfg.deeplKey)) return;
   if (!message.guild || message.author?.bot || message.webhookId || message.system) return;
   if (!isListed(message.channel, cfg)) return;
 
