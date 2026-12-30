@@ -106,8 +106,9 @@ class CookieJar {
   get(name) { return this.map.get(name); }
 }
 
-export async function downloadVillageExport(cfg = travcoConfig(), fetchImpl = fetch) {
-  if (!cfg.username || !cfg.password || !cfg.group) throw new Error('TRAVCO_USERNAME, TRAVCO_PASSWORD and TRAVCO_GROUP must be set');
+// Logs in and returns get(path) -> Response, carrying the session cookie.
+export async function openTravcoSession(cfg = travcoConfig(), fetchImpl = fetch) {
+  if (!cfg.username || !cfg.password) throw new Error('TRAVCO_USERNAME and TRAVCO_PASSWORD must be set');
   const jar = new CookieJar();
   const loginUrl = `${cfg.baseUrl}/en/user/login/`;
   const page = await fetchImpl(loginUrl, { redirect: 'manual' });
@@ -124,7 +125,13 @@ export async function downloadVillageExport(cfg = travcoConfig(), fetchImpl = fe
   });
   jar.take(login);
   if (!jar.get('sessionid')) throw new Error(`Travco login failed (HTTP ${login.status}); check TRAVCO_USERNAME / TRAVCO_PASSWORD`);
-  const res = await fetchImpl(`${cfg.baseUrl}/en/alliances/${encodeURIComponent(cfg.group)}/export/villages/`, { redirect: 'manual', headers: { Cookie: jar.header() } });
+  return path => fetchImpl(`${cfg.baseUrl}${path}`, { redirect: 'manual', headers: { Cookie: jar.header() } });
+}
+
+export async function downloadVillageExport(cfg = travcoConfig(), fetchImpl = fetch) {
+  if (!cfg.group) throw new Error('TRAVCO_GROUP must be set');
+  const get = await openTravcoSession(cfg, fetchImpl);
+  const res = await get(`/en/alliances/${encodeURIComponent(cfg.group)}/export/villages/`);
   const type = res.headers.get('content-type') ?? '';
   if (res.status !== 200 || !/csv/i.test(type)) throw new Error(`Travco village export failed (HTTP ${res.status}, ${type || 'no type'})`);
   return res.text();

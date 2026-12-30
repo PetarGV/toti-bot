@@ -91,12 +91,13 @@ const playerCommand = new SlashCommandBuilder()
 
 const farmsCommand = new SlashCommandBuilder()
   .setName('farms')
-  .setDescription('Find inactive farms (no population growth) near a spot')
-  .addIntegerOption(o => o.setName('x').setDescription('X coordinate').setRequired(true).setMinValue(-200).setMaxValue(200))
-  .addIntegerOption(o => o.setName('y').setDescription('Y coordinate').setRequired(true).setMinValue(-200).setMaxValue(200))
+  .setDescription('Your farm page, or inactive farms near a spot when you give coordinates')
+  .addIntegerOption(o => o.setName('x').setDescription('X coordinate').setMinValue(-200).setMaxValue(200))
+  .addIntegerOption(o => o.setName('y').setDescription('Y coordinate').setMinValue(-200).setMaxValue(200))
   .addIntegerOption(o => o.setName('radius').setDescription('Fields around the spot (default 20)').setMinValue(1).setMaxValue(60))
   .addIntegerOption(o => o.setName('max_pop').setDescription('Largest village population (default 400)').setMinValue(1))
-  .addIntegerOption(o => o.setName('days').setDescription('Days without growth (default 3)').setMinValue(1).setMaxValue(14));
+  .addIntegerOption(o => o.setName('days').setDescription('Days without growth (default 3)').setMinValue(1).setMaxValue(14))
+  .addBooleanOption(o => o.setName('new_link').setDescription('Farm page: make a new private link and stop the old one'));
 
 const pushesCommand = new SlashCommandBuilder()
   .setName('pushes')
