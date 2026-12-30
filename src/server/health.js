@@ -2,23 +2,13 @@ import { createServer } from 'http';
 import { prepare } from '../db/client.js';
 import { snapshot } from '../utils/metrics.js';
 import { logger } from '../utils/logger.js';
-import { handleFarmRequest } from '../farmtool/web.js';
 
 let server;
 
 export function startHealthServer(client) {
   const port = parseInt(process.env.HEALTH_PORT || '8080', 10);
 
-  server = createServer(async (req, res) => {
-    if (req.url.startsWith('/farms/')) {
-      try {
-        if (await handleFarmRequest(req, res)) return;
-      } catch (err) {
-        logger.error('Farm page failed:', err);
-        if (!res.headersSent) res.writeHead(500);
-        return res.end();
-      }
-    }
+  server = createServer((req, res) => {
     if (req.url === '/health') {
       const ready = client?.isReady?.() === true;
       let openCalls = 0;

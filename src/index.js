@@ -9,7 +9,6 @@ import { initDb, prepare, flushDb, getConfig } from './db/client.js';
 import { restorePanels } from './panel/deploy.js';
 import { startMapFetchJob, fetchMapWithRetry, mapFetchHooks } from './jobs/mapFetch.js';
 import { registerTravcoSync } from './travco/sync.js';
-import { registerFarmTool } from './farmtool/sync.js';
 import { startExpiryJob } from './jobs/expiry.js';
 import { startScoutReportCleanupJob } from './jobs/scoutReportCleanup.js';
 import { startBackupJob } from './jobs/backup.js';
@@ -77,7 +76,6 @@ client.once('clientReady', async () => {
   logger.info(`Restored ${openCount.c} active calls.`);
   startMapFetchJob(client);
   if (isEnabled('leadership')) registerTravcoSync(mapFetchHooks);
-  if (isEnabled('map')) registerFarmTool(client, mapFetchHooks);
   startExpiryJob(client);
   startScoutReportCleanupJob(client);
   startBackupJob(client);

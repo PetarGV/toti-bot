@@ -178,18 +178,7 @@ Compares the previous map with the new one and posts in the reports channel: all
 
 ## /farms
 
-**Farm page.** `/farms` without coordinates gives the server owner (or `FARM_TOOL_USER_ID`) a private link to a page on the bot's web server with four lists:
-
-- **Raid plan**: which farms to loop every N minutes with the troops you enter, ranked by loot per troop tied up. A farm needs `floor(round trip / N) + 1` waves out at once.
-- **To add**: villages in no farmlist, small and quiet for 5+ days, or marked "No troops" after scouting.
-- **To scout**: bigger villages (100+ population by default) or quiet for only 3 or 4 days.
-- **Fix lists**: farms where troops died, the player grows again, raids come back full, or raids come back empty.
-
-Data comes from Travco (`TRAVCO_USERNAME` / `TRAVCO_PASSWORD` secrets, `TRAVCO_FARMLIST` = the name in the Travco farmlist URL): the raid export (last 14 days) and the inactive search. It is read after each daily map fetch, and the owner gets a direct message with what is new. The bot never opens the game and never sends raids. Raid numbers are only as fresh as the last farmlist upload to Travco.
-
-The link holds a random key. `/farms new_link:True` replaces it. `PUBLIC_URL` overrides the default `https://<fly app>.fly.dev`.
-
-**Search.** `/farms x y [radius] [max_pop] [days]`: villages of players whose population hasn't grown for `days` (default 3) daily snapshots, nearest first, alliance and `FRIENDLY_TAGS` excluded. Needs days+1 daily snapshots.
+`/farms x y [radius] [max_pop] [days]`: villages of players whose population hasn't grown for `days` (default 3) daily snapshots, nearest first, alliance and `FRIENDLY_TAGS` excluded. Needs days+1 daily snapshots.
 
 ## Player cards (`/player`, leaders)
 
@@ -310,6 +299,11 @@ channel names don't matter, threads count as their channel), and in every room
 of the categories in `AUTO_TRANSLATE_CATEGORIES`, also rooms opened later
 ("Def calls" covers "Def calls 2"). Both empty = off. Needs a key
 (below) and View Channel + Send Messages + Read Message History there.
+
+`AUTO_TRANSLATE_CHANNELS="*"` (the current setting) covers every channel TotiBot
+can see, new ones too, except the channels and categories in
+`AUTO_TRANSLATE_EXCEPT` ("Personal rooms" covers the whole "Personal rooms AXE 1"
+series). Private rooms are left out because the text goes to an outside service.
 
 - With the `ANTHROPIC_API_KEY` secret, Claude (`AUTO_TRANSLATE_MODEL`, default
   `claude-haiku-5-5`) translates, with Travian terms in its instructions and up

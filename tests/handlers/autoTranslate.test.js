@@ -95,6 +95,24 @@ test('rooms in a listed category are covered, other categories are not', async (
   assert.equal(await run(undefined), 0);
 });
 
+test('"*" covers every channel except the listed channels and categories', async () => {
+  const e = { DEEPL_API_KEY: 'k', AUTO_TRANSLATE_CHANNELS: '*', AUTO_TRANSLATE_EXCEPT: 'Personal rooms,Admin,rules' };
+  const run = async (name, category, thread = false) => {
+    const home = { name, parent: category ? { name: category } : null };
+    const channel = thread ? { name: 'topic', isThread: () => true, parent: home } : home;
+    const m = msg(SERBIAN, { channel });
+    await handleAutoTranslate(m, { env: e });
+    return m.replies.length;
+  };
+  assert.equal(await run('💩fun-spam💩', 'Non game related'), 1);
+  assert.equal(await run('brand-new-room', undefined), 1);
+  assert.equal(await run('ops', 'OFF⚔', true), 1);
+  assert.equal(await run('lntn', 'Personal rooms AXE 1'), 0);
+  assert.equal(await run('lntn', 'Personal rooms LGN 2', true), 0);
+  assert.equal(await run('leadership', 'Admin'), 0);
+  assert.equal(await run('‼rules‼', 'Welcome'), 0);
+});
+
 test('stays quiet when DeepL says English, changes nothing, or fails', async () => {
   mockDeepl('Zorp blarg', 'EN');
   const a = msg('zorp blarg');
