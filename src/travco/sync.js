@@ -106,21 +106,44 @@ class CookieJar {
   get(name) { return this.map.get(name); }
 }
 
+const attrOf = (tag, name) => {
+  const m = tag.match(new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)')`, 'i'));
+  return m ? (m[1] ?? m[2]).replace(/&amp;/g, '&') : null;
+};
+
+// The page holds several forms (language, social login); the one with a
+// password field is the login. Returns its address, hidden fields and names.
+export function parseLoginForm(html, pageUrl) {
+  for (const [, attrs, body] of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    const inputs = [...body.matchAll(/<input\b[^>]*>/gi)].map(([tag]) => ({ type: (attrOf(tag, 'type') ?? 'text').toLowerCase(), name: attrOf(tag, 'name'), value: attrOf(tag, 'value') ?? '' })).filter(i => i.name);
+    const password = inputs.find(i => i.type === 'password');
+    const user = inputs.find(i => i.type === 'text' || i.type === 'email');
+    if (!password || !user) continue;
+    return {
+      url: new URL(attrOf(` ${attrs}`, 'action') || pageUrl, pageUrl).href,
+      hidden: inputs.filter(i => i.type === 'hidden').map(i => [i.name, i.value]),
+      userField: user.name,
+      passwordField: password.name,
+    };
+  }
+  return null;
+}
+
 export async function downloadVillageExport(cfg = travcoConfig(), fetchImpl = fetch) {
   if (!cfg.username || !cfg.password || !cfg.group) throw new Error('TRAVCO_USERNAME, TRAVCO_PASSWORD and TRAVCO_GROUP must be set');
   const jar = new CookieJar();
-  const loginUrl = `${cfg.baseUrl}/en/user/login/`;
+  const loginUrl = `${cfg.baseUrl}/en/account/login/`;
   const page = await fetchImpl(loginUrl, { redirect: 'manual' });
   jar.take(page);
-  const html = await page.text();
-  const token = html.match(/name=["']csrfmiddlewaretoken["']\s+value=["']([^"']+)["']/)?.[1]
-    ?? html.match(/value=["']([^"']+)["']\s+name=["']csrfmiddlewaretoken["']/)?.[1]
-    ?? jar.get('csrftoken');
-  if (!token) throw new Error('Travco login page had no CSRF token');
-  const body = new URLSearchParams({ csrfmiddlewaretoken: token, username: cfg.username, password: cfg.password });
-  const login = await fetchImpl(loginUrl, {
+  const form = parseLoginForm(await page.text(), loginUrl);
+  if (!form) throw new Error('Travco login page had no login form');
+  const origin = new URL(cfg.baseUrl).origin;
+  // The password only ever goes to Travco itself.
+  if (new URL(form.url).origin !== origin) throw new Error('Travco login form points to another site');
+  const body = new URLSearchParams([...form.hidden, [form.userField, cfg.username], [form.passwordField, cfg.password]]);
+  const login = await fetchImpl(form.url, {
     method: 'POST', redirect: 'manual', body,
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: jar.header(), Referer: loginUrl, Origin: cfg.baseUrl },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: jar.header(), Referer: loginUrl, Origin: origin },
   });
   jar.take(login);
   if (!jar.get('sessionid')) throw new Error(`Travco login failed (HTTP ${login.status}); check TRAVCO_USERNAME / TRAVCO_PASSWORD`);

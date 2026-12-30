@@ -58,8 +58,8 @@ test('downloadVillageExport logs in with CSRF and reads the CSV', async () => {
   });
   const fakeFetch = async (url, opts = {}) => {
     calls.push([url, opts.method ?? 'GET', opts.headers?.Cookie ?? '']);
-    if (url.endsWith('/en/user/login/') && !opts.method) return res(200, '<input type="hidden" name="csrfmiddlewaretoken" value="tok123">', { 'set-cookie': ['csrftoken=c1; Path=/'] });
-    if (url.endsWith('/en/user/login/')) { assert.match(String(opts.body), /csrfmiddlewaretoken=tok123/); return res(302, '', { 'set-cookie': ['sessionid=s1; Path=/', 'csrftoken=c2; Path=/'] }); }
+    if (url.endsWith('/en/account/login/') && !opts.method) return res(200, '<form action="/en/language/"><input type="hidden" name="csrfmiddlewaretoken" value="other"></form><form method="post" action="/en/account/login/"><input type="hidden" name="csrfmiddlewaretoken" value="tok123"><input type="text" name="login"><input type="password" name="password"></form>', { 'set-cookie': ['csrftoken=c1; Path=/'] });
+    if (url.endsWith('/en/account/login/')) { assert.match(String(opts.body), /^csrfmiddlewaretoken=tok123&login=[^&]+&password=/); return res(302, '', { 'set-cookie': ['sessionid=s1; Path=/', 'csrftoken=c2; Path=/'] }); }
     return res(200, CSV, { 'content-type': 'text/csv' });
   };
   const text = await downloadVillageExport({ username: 'u', password: 'p', group: 'axe-vikings', baseUrl: 'https://t.example' }, fakeFetch);
