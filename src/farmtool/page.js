@@ -91,7 +91,7 @@ function planTab(view) {
       ['Send', r => r.pool.perRaid, (r, l) => num(l, `${r.pool.perRaid} ${r.pool.unit}`)],
       ['Troops needed', r => r.troops, (r, l) => num(l, fmt(r.troops))],
       ['Total used', r => r.total, (r, l) => num(l, `${fmt(r.total)} ${r.pool.unit}`)],
-      ['Loot per raid', r => r.farm.loot, (r, l) => num(l, fmt(r.farm.loot))],
+      ['Loot per raid', r => r.loot, (r, l) => num(l, fmt(r.loot))],
       ['Full', r => r.farm.full / r.farm.raids, (r, l) => num(l, `${r.farm.full} of ${r.farm.raids}`)],
       ['Note', null, r => el('td', { class: 'l' }, el('small', {}, note(r))), true],
     ], rows, 'No farms fit. Give more troops or a longer interval.')];
@@ -108,8 +108,7 @@ function newTab(view, kind) {
     ['Pop', r => r.population, (r, l) => num(l, fmt(r.population))],
     ['Player pop', r => r.playerPop, (r, l) => num(l, fmt(r.playerPop))],
     ['Quiet', r => r.quiet, (r, l) => num(l, `${r.quiet >= 7 ? '7+' : r.quiet} days`)],
-    ['Fields', r => r.dist, (r, l) => num(l, r.dist.toFixed(1))],
-    ['Closest to', r => r.home.name, r => el('td', { class: 'l' }, r.home.name), true],
+    ['Fields', r => r.dist, (r, l) => el('td', { 'data-label': l }, r.dist.toFixed(1), el('small', {}, `from ${r.home.name}`))],
     ['Likely loot', r => r.loot, (r, l) => num(l, r.loot == null ? '?' : fmt(r.loot))],
     ['Why', r => r.why, r => el('td', { class: 'l' }, el('small', {}, r.why)), true],
   ];

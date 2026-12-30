@@ -29,6 +29,7 @@ export function distance(a, b, size = 401) {
 }
 
 const DEFENDED_RECHECK_MS = 7 * 86400_000;
+const RECENT_MS = 7 * 86400_000;
 const keyOf = v => `${v.x}|${v.y}`;
 const avg = list => (list.length ? list.reduce((s, n) => s + n, 0) / list.length : 0);
 const isScoutRaid = r => !r.capacity;
@@ -55,7 +56,8 @@ export function troopPools(raids, settings = DEFAULT_SETTINGS) {
 }
 
 // One entry per farm. Travco lists a raid under every farmlist that holds the
-// farm, so raids are counted once by report id.
+// farm, so raids are counted once by report id. Numbers are from the last 7
+// days, or from all raids when a farm has fewer than 3 in that time.
 export function summarizeFarms(raids, known = []) {
   const info = new Map(known.map(v => [keyOf(v), v]));
   const farms = new Map();
@@ -66,9 +68,12 @@ export function summarizeFarms(raids, known = []) {
     f.lists.set(`${r.list}@${keyOf(r.from)}:${r.speed}`, { list: r.list, from: r.from, speed: r.speed, scout: isScoutRaid(r) });
     f.reports.set(r.reportId, r);
   }
+  const newest = raids.reduce((max, r) => Math.max(max, Date.parse(r.time) || 0), 0);
   return [...farms.values()].map(f => {
     const all = [...f.reports.values()].sort((a, b) => (a.time < b.time ? 1 : -1));
-    const raided = all.filter(r => !isScoutRaid(r));
+    const every = all.filter(r => !isScoutRaid(r));
+    const week = every.filter(r => newest - Date.parse(r.time) <= RECENT_MS);
+    const raided = week.length >= 3 ? week : every;
     const v = info.get(f.key);
     // A defeat counts until a later raid came home.
     const lost = all.length > 0 && all[0].result === 'DEFEAT';
@@ -77,6 +82,7 @@ export function summarizeFarms(raids, known = []) {
       player: v?.player ?? null, alliance: v?.alliance ?? null, population: v?.population ?? null, quiet: v?.quiet ?? null,
       raids: raided.length,
       loot: avg(raided.map(r => r.stolen)),
+      stolen: raided.map(r => r.stolen),
       full: raided.filter(r => r.stolen >= r.capacity).length,
       emptyStreak: raided.length >= 3 && raided.slice(0, 3).every(r => r.stolen === 0),
       lost,
@@ -103,7 +109,8 @@ export function raidPlan(farms, pools, settings = DEFAULT_SETTINGS) {
       const waves = Math.floor(roundTrip / interval) + 1;
       const troops = waves * pool.perRaid;
       const carry = pool.perRaid * unitFor(pool.speed).carry;
-      const loot = Math.min(f.loot, carry || f.loot);
+      // Past raids with more troops only count for what this one can carry.
+      const loot = avg(f.stolen.map(s => (carry ? Math.min(s, carry) : s)));
       // Infantry and cavalry are compared by what they carry.
       options.push({ farm: f, pool, dist, roundTrip, waves, troops, loot, score: loot / (waves * (carry || 1)) });
     }

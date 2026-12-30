@@ -31,15 +31,14 @@ legend{padding:0;font-weight:600;font-size:15px;margin-bottom:4px}
 table{width:100%;border-collapse:collapse}
 th{font-weight:500;font-size:14px;color:var(--muted);text-align:right;padding:0;white-space:nowrap}
 th button{background:none;border:0;color:inherit;padding:8px 8px;min-height:36px;font-size:14px}
-th button::after{content:"";display:inline-block;width:1em}
-th[aria-sort=ascending] button::after{content:"▲"}
-th[aria-sort=descending] button::after{content:"▼"}
-td{padding:9px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;vertical-align:top}
+th[aria-sort=ascending] button::after{content:" ▲"}
+th[aria-sort=descending] button::after{content:" ▼"}
+td{padding:9px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;vertical-align:top;white-space:nowrap}
 th.l,td.l{text-align:left}
-td.l{min-width:150px}
+td.l{min-width:140px;white-space:normal}
 td small{display:block;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 a{color:var(--accent)}
-.acts{white-space:nowrap}
+td.acts{white-space:normal;min-width:215px}
 .acts button,.acts a{display:inline-block;padding:5px 10px;min-height:34px;font-size:14px;margin:0 0 4px 4px;border:1px solid var(--line);border-radius:8px;text-decoration:none;background:var(--panel)}
 .loss{color:var(--loss)}.gain{color:var(--gain)}
 .empty{padding:26px 8px;color:var(--muted)}

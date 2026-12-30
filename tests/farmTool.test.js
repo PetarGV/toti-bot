@@ -60,6 +60,15 @@ test('raid plan ranks by loot per troop, respects troop counts, uses each farm o
   assert.equal(by['70|0'], undefined); // 61 troops don't fit in 20
 });
 
+test('loot uses the last 7 days and only what the planned raid can carry', () => {
+  const old = csvRow('A', HOME, ['F', 5, 0], 14, 100, 0, 5, 'old').replace('2026-12-30 05', '2026-12-18 05');
+  const raids = raidsOf([old, csvRow('A', HOME, ['F', 5, 0], 14, 1000, 900, 5, '1'), csvRow('A', HOME, ['F', 5, 0], 14, 100, 10, 6, '2'), csvRow('A', HOME, ['F', 5, 0], 14, 100, 10, 7, '3')]);
+  const farms = summarizeFarms(raids);
+  assert.equal(farms[0].raids, 3);
+  const { rows } = raidPlan(farms, troopPools(raids));
+  assert.equal(rows[0].loot, 40); // (100 + 10 + 10) / 3
+});
+
 test('suggestions: small and quiet to add, big or recently active to scout, marks move them', () => {
   const raids = raidsOf([csvRow('A', HOME, ['Mine', 1, 0], 14, 100, 60, 5, '1')]);
   const farms = summarizeFarms(raids);
