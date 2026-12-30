@@ -300,6 +300,11 @@ of the categories in `AUTO_TRANSLATE_CATEGORIES`, also rooms opened later
 ("Def calls" covers "Def calls 2"). Both empty = off. Needs a key
 (below) and View Channel + Send Messages + Read Message History there.
 
+`AUTO_TRANSLATE_CHANNELS="*"` (the current setting) covers every channel TotiBot
+can see, new ones too, except the channels and categories in
+`AUTO_TRANSLATE_EXCEPT` ("Personal rooms" covers the whole "Personal rooms AXE 1"
+series). Private rooms are left out because the text goes to an outside service.
+
 - With the `ANTHROPIC_API_KEY` secret, Claude (`AUTO_TRANSLATE_MODEL`, default
   `claude-haiku-5-5`) translates, with Travian terms in its instructions and up
   to 6 earlier messages from the last hour as context. If it fails, or without
